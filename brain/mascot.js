@@ -21,6 +21,10 @@
     <path d="M60 20v13M40 23q-2 9 7 10M80 23q2 9-7 10M24 40q8-3 12 3M96 40q-8-3-12 3M23 72q7 2 10-4M97 72q-7 2-10-4" stroke="#b3294f" stroke-width="3.5"/>${EYES[mood]}${MOUTH[mood]}${WEAR[wear] || ''}</g>
     <g fill="#ff4f6d" opacity=".55"><ellipse cx="35" cy="68" rx="5" ry="3.5"/><ellipse cx="85" cy="68" rx="5" ry="3.5"/></g></svg>`;
   const P = {
+    tabpath: '<path d="M7 22c0-5 10-5 10-10S7 8 7 3" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><circle cx="7" cy="3" r="3"/><circle cx="7" cy="21" r="3"/>',
+    tabgrid: '<rect x="2" y="2" width="9" height="9" rx="2.5"/><rect x="13" y="2" width="9" height="9" rx="2.5"/><rect x="2" y="13" width="9" height="9" rx="2.5"/><rect x="13" y="13" width="9" height="9" rx="2.5"/>',
+    tabbars: '<path d="M3 13h4v9H3zM10 8h4v14h-4zM17 2h4v20h-4z"/>',
+    tabdials: '<path d="M2 7h11M19 7h3M2 17h3M11 17h11" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><circle cx="16" cy="7" r="3.5"/><circle cx="8" cy="17" r="3.5"/>',
     wind: '<path d="M2 9h12a3.5 3.500 0 1 0-3.500-3.500M2 14h17a3.500 3.500 0 1 1-3.500 3.500M2 19h8" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round"/>',
     eye: '<path d="M1 12Q12-2 23 12 12 26 1 12z"/><circle cx="12" cy="12" r="4" fill="var(--bg)"/>',
     moon: '<path d="M20 15A9 9 0 0 1 9 3a9.500 9.500 0 1 0 11 12z"/>',

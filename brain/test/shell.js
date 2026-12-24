@@ -42,17 +42,17 @@ const tests = {
       const s = (n, ex = 'lone-arrow', acc = .8) => store.add({ id: 's' + n + ex, ex, at: at(n), day: addDays(t, n), level: 3, best: 3, acc, trials: 9, ms: 1 }); const put = (kind, n, i = 0) => store.import(JSON.stringify({ app: 'sixfold', sessions: [], events: [{ id: `e-${kind}-${n}-${i}`, kind, at: at(n), day: addDays(t, n), combo: 9 }] }));
       const out = {}; [0, -1, -2, -4, -5].forEach(n => s(n)); out.broken = stats.streak(); put('freeze', -4); out.saved = stats.streak(); out.held = stats.run().held; out.debt = game.gems(); out.poor = game.buyFreeze();
       put('lesson', 0, 1); put('lesson', 0, 2); out.day = game.day(); out.quest = game.quests()[0].done; for (let i = 3; i < 25; i++) put('lesson', -1, i); out.gems = game.gems(); out.rich = game.buyFreeze(); out.after = game.gems(); game.buyFreeze(); out.third = game.buyFreeze();
-      const g0 = game.gems(); game.openChest(0); game.openChest(0); out.chest = game.gems() - g0; game.openChest(99); out.locked = game.chests().size; out.plan = stats.plan().map(e => e.skill); return out; });
-    assert.equal(r.broken, 3); assert.equal(r.saved, 5); assert.equal(r.held, 0); assert.equal(r.poor, false); assert.deepEqual([r.day.lessons, r.day.xp, r.day.combo], [2, 46, 9]); assert(r.quest); assert(r.rich); assert.equal(r.gems - r.after, 50); assert.equal(r.third, false); assert.equal(r.chest, 20); assert.equal(r.locked, 1); assert.equal(new Set(r.plan).size, 3); assert(r.plan.includes('memory')); return p;
+      put('lesson', -2, 90); put('lesson', -3, 91); const g0 = game.gems(); game.openChest(0); game.openChest(0); out.chest = game.gems() - g0; game.openChest(99); out.locked = game.chests().size; out.plan = stats.plan().map(e => e.skill); return out; });
+    assert.equal(r.broken, 3); assert.equal(r.saved, 5); assert.equal(r.held, 0); assert.equal(r.poor, false); assert.deepEqual([r.day.lessons, r.day.xp, r.day.combo], [2, 46, 9]); assert(r.quest); assert(r.rich); assert.equal(r.gems - r.after, 50); assert.equal(r.third, false); assert.equal(r.chest, 20); assert.equal(r.locked, 1); assert.equal(r.plan.length, 5); assert(r.plan.includes('memory')); return p;
   },
-  async 'one tap plays a whole lesson, then the next'(ctx) {
+  async 'one tap plays today’s lesson, then a bonus one'(ctx) {
     const p = await ctx.newPage(); await p.goto(url + '?test'); await p.evaluate(bot); await p.click('.node.now');
-    for (let n = 1; n <= 3; n++) {
-      for (let i = 0; i < 3; i++) await Promise.race([p.waitForSelector('#begin').then(async () => { if (await p.isVisible('#mute')) { await p.click('#mute'); await p.waitForSelector('#begin'); } await p.waitForTimeout(420); await p.click('#begin', { timeout: 1500 }).catch(() => {}); await p.waitForSelector('.table'); await p.waitForFunction(() => !document.querySelector('.table')); }), p.waitForTimeout(25000).then(() => { throw new Error('stuck in lesson ' + n); })]);
+    for (let n = 1; n <= 2; n++) {
+      for (let i = 0; i < 5; i++) await Promise.race([p.waitForSelector('#begin').then(async () => { if (await p.isVisible('#mute')) { await p.click('#mute'); await p.waitForSelector('#begin'); } await p.waitForTimeout(420); await p.click('#begin', { timeout: 1500 }).catch(() => {}); await p.waitForSelector('.table'); await p.waitForFunction(() => !document.querySelector('.table')); }), p.waitForTimeout(25000).then(() => { throw new Error('stuck in lesson ' + n); })]);
       await p.waitForSelector('.result'); while (!await p.isVisible('#more')) { await p.waitForTimeout(450); await p.click('#on'); }
-      assert.deepEqual(await p.evaluate(() => [Brain.game.lessons(), Brain.store.sessions.length]), [n, n * 3]); await p.waitForTimeout(450); if (n < 3) await p.click('#more');
+      assert.deepEqual(await p.evaluate(() => [Brain.game.lessons(), Brain.store.sessions.length]), [n, n * 5]); await p.waitForTimeout(450); if (n < 2) await p.click('#more');
     }
-    await p.click('.party [data-close]'); assert.equal(await p.locator('.node.past').count(), 3); assert.equal(await p.locator('.node.open').count(), 1); assert.equal(await p.evaluate(() => Brain.stats.streak()), 1); return p;
+    await p.click('.party [data-close]'); assert.equal(await p.locator('.node.past').count(), 1); assert.match(await p.textContent('.unit'), /Today is done/); assert.match(await p.textContent('.bubble'), /Tomorrow/); assert.equal(await p.evaluate(() => Brain.stats.streak()), 1); return p;
   },
   async 'two tabs keep each other’s progress'(ctx) {
     const a = await ctx.newPage(), b = await ctx.newPage(); await a.goto(url); await b.goto(url); await a.evaluate(s => Brain.store.add(s), S('s-a', '2026-01-02', 5)); await b.waitForTimeout(150); await b.evaluate(s => Brain.store.add(s), S('s-b', '2026-01-03', 5)); await a.reload();
@@ -67,12 +67,41 @@ const tests = {
   async 'calm by default, with memory and awareness in every lesson'(ctx) {
     const p = await ctx.newPage(); await p.clock.setFixedTime(new Date(2026, 5, 3, 14)); await p.goto(url); await p.evaluate(() => localStorage.setItem('sixfold.v1', '{}')); await p.reload();
     const r = await p.evaluate(() => ({ calm: Brain.calm(), night: Brain.night(), body: document.body.classList.contains('calm'), text: document.querySelector('main').innerText, plan: Brain.stats.plan().map(e => e.id), F: Brain.FOCUS, up: Brain.nextLevel(5, true, false), m: ['lone-arrow', 'rule-shift', 'turnabout'].map(i => Brain.byId(i).measure(15)).join() }));
-    assert.deepEqual([r.calm, r.night, r.body, r.up], [true, false, true, 5.2]); assert(!/streak/i.test(r.text)); assert.equal(r.plan.length, 3); assert(r.F.memory.includes(r.plan[0]) && r.F.awareness.includes(r.plan[1])); assert(!/seconds each|seconds to answer|, \d+ seconds/.test(r.m), r.m);
+    assert.deepEqual([r.calm, r.night, r.body, r.up], [true, false, true, 5.2]); assert(!/streak/i.test(r.text)); assert.equal(r.plan.length, 5); assert(r.F.memory.includes(r.plan[0]) && r.F.awareness.includes(r.plan[1])); assert(!/seconds each|seconds to answer|, \d+ seconds/.test(r.m), r.m);
   },
   async 'evening: breathing first, one exercise, then stop'(ctx) {
     const p = await ctx.newPage(); await p.clock.setFixedTime(new Date(2026, 5, 3, 23)); await p.goto(url + '?test'); await p.evaluate(() => { localStorage.setItem('sixfold.v1', '{}'); }); await p.reload(); await p.evaluate(bot);
     assert.match(await p.textContent('main'), /Winding down/); assert(await p.evaluate(() => document.documentElement.classList.contains('night'))); await p.click('[data-breathe]'); await p.waitForSelector('text=Nicely done', { timeout: 20000 }); await p.waitForTimeout(450); await p.click('#on'); assert.equal(await p.evaluate(() => Brain.game.day().breaths), 1);
     await p.click('[data-one]'); await p.waitForTimeout(450); await p.click('#begin'); await p.waitForSelector('text=enough for tonight', { timeout: 25000 }); assert(!await p.isVisible('#more')); await p.waitForTimeout(450); await p.click('.party .go'); assert(!await p.isVisible('#player')); await p.click('#awake'); assert(await p.isVisible('.trail'));
+  },
+  async 'a lesson for every day of 13 weeks'(ctx) {
+    const p = await ctx.newPage(), start = new Date(2026, 1, 20, 10); await p.clock.setFixedTime(start); await p.goto(url); const seen = new Set(), skipped = new Set([3, 20, 21, 22, 60]); let n = 0;
+    for (let d = 0; n < 92; d++) {                                     // crosses month ends and a clock change, with some days missed
+      await p.clock.setFixedTime(new Date(2026, 1, 20 + d, 10)); if (skipped.has(d)) continue;
+      const r = await p.evaluate(({ n, bonus }) => { const { store, stats, game, program } = Brain, at = game.today(), plan = stats.plan().map(e => e.id);
+        const part = (ex, i) => store.add({ id: `s-${n}-${i}-${bonus}`, ex, at: Date.now(), day: Brain.dayKey(), level: 3, best: 3, acc: .8, trials: 9, ms: 1, lesson: true }); part(plan[0], 0); part(plan[1], 1);
+        const left = stats.plan().map(e => e.id); plan.slice(2).forEach((e, i) => part(e, i + 2)); store.log('lesson', { combo: 1, id: 'e-l-' + n }); const after = game.today();
+        if (bonus) part(stats.plan()[0].id, 9); return { at, plan, left, after, title: program.day(at.n).title, text: document.querySelector('.unit').innerText }; }, { n, bonus: n % 5 === 0 });
+      assert.deepEqual([r.at.n, r.at.done, r.after.n, r.after.done], [n, false, n, true], 'day ' + d); assert.equal(new Set(r.plan).size, 5); assert.deepEqual(r.left, r.plan.slice(2)); assert.match(r.text, n === 0 ? /Today is done/ : /Today is done/); if (n < 91) seen.add(r.title); n++;
+      if (n % 7 === 4) await p.evaluate(() => Brain.game.waiting().forEach(u => Brain.game.openChest(u)));
+    }
+    assert.equal(seen.size, 91); assert.deepEqual(await p.evaluate(() => [Brain.game.chests().size, Brain.program.day(91).name, Brain.game.badges().find(b => b.id === 'm3').done]), [13, 'Settling in, round 2', true]);
+    await p.evaluate(() => location.hash = 'progress'); await p.waitForTimeout(100); assert.equal(await p.locator('.weeks details').count(), 13);
+  },
+  async 'a check-in measures, saves and comes back after four weeks'(ctx) {
+    const p = await ctx.newPage(); await p.goto(url + '?test'); await p.evaluate(bot); await p.click('.road [data-check]'); await p.waitForTimeout(450); await p.click('#on');
+    for (let i = 1; i <= 5; i++) { await p.waitForSelector(`.tag >> text=Part ${i} of 5`, { timeout: 25000 }); await p.waitForTimeout(450); await p.click('#on'); if (i === 1) { await p.keyboard.press('Escape'); await p.waitForSelector('text=interrupted'); await p.waitForTimeout(450); await p.click('#on'); } }
+    await p.waitForSelector('text=starting point'); const r = await p.evaluate(() => { const { store, game, dayKey, addDays } = Brain, c = game.checks()[0], out = { c, due: game.checkDue(), left: game.checkIn() }; store.import(JSON.stringify({ app: 'sixfold', sessions: [], events: [{ ...c, id: 'e-check-old', at: c.at - 40 * 864e5, day: addDays(dayKey(), -40) }, { id: 'e-check-bad', kind: 'check', at: c.at, day: c.day }] })); out.n = game.checks().length; return out; });
+    assert.equal(r.c.words, 12); assert.equal(r.c.span, 16); assert.equal(r.c.slips, 6); assert(r.c.speed > 10); assert.deepEqual([r.due, r.left, r.n], [false, 28, 2]);
+    await p.waitForTimeout(450); await p.click('.party [data-close]'); assert.equal(await p.locator('.road [data-check]').count(), 0); await p.evaluate(() => location.hash = 'progress'); await p.waitForTimeout(100); assert.match(await p.textContent('.checks'), /Same/);
+  },
+  async 'rounds get harder as the program goes on'(ctx) {
+    const p = await ctx.newPage(); await p.goto(url + '?test'); await p.evaluate(bot);
+    const r = await p.evaluate(async () => { const { store, game, run, nextLevel, dayKey, addDays, byId } = Brain, out = []; store.add({ id: 's-1', ex: 'next-shape', at: Date.now() - 9e9, day: '2026-01-01', level: 8, best: 8, acc: .8, trials: 9, ms: 1, next: 8 }); let n = 0;
+      for (const want of [0, 7, 28, 63]) { while (n < want) { n++; store.import(JSON.stringify({ app: 'sixfold', sessions: [], events: [{ id: 'e-l-' + n, kind: 'lesson', at: Date.now() - n * 864e5, day: addDays(dayKey(), -n), combo: 1 }] })); }
+        const st = document.createElement('div'); document.body.append(st); const seen = []; await run(byId('next-shape'), st, { progress: x => seen.push(x.stretch ? 1 : 0), feedback: async () => {} }, { ms: 80000 }).done; st.remove(); out.push([want, seen.filter(Boolean).length, +(nextLevel(5, true, false) - 5).toFixed(2)]); }
+      return out; });
+    assert.deepEqual(r, [[0, 0, 0.33], [7, 1, 0.33], [28, 2, 0.4], [63, 3, 0.5]]);
   },
   async 'sounds and vibration follow the settings'(ctx) {
     const p = await ctx.newPage(); await p.addInitScript(() => { window.__v = []; Object.defineProperty(navigator, 'vibrate', { value: x => { __v.push(x); return true; } }); }); await p.goto(url);
@@ -81,9 +110,9 @@ const tests = {
     assert.deepEqual(r, { on: [1, 2, 8], noBuzz: [0, 2], quiet: [1, 0] });
   },
   async 'leaving a lesson keeps finished exercises only'(ctx) {
-    const p = await ctx.newPage(); await p.goto(url + '?test'); await p.evaluate(bot); await p.click('.unit .go'); await p.waitForTimeout(450); await p.click('#begin'); await p.waitForSelector('.intro >> text=Exercise 2 of 3', { timeout: 20000 }); await p.waitForTimeout(450); await p.click('#begin'); await p.waitForSelector('.table'); await p.keyboard.press('Escape'); await p.click('#quit');
-    assert.deepEqual(await p.evaluate(() => [Brain.game.lessons(), Brain.store.sessions.length]), [0, 1]); await p.waitForTimeout(500); assert(!await p.isVisible('#player')); assert.match(await p.textContent('.unit'), /1 of 3 done/);
-    await p.click('.unit .go'); assert.match(await p.textContent('.intro'), /Exercise 2 of 3/); return p;
+    const p = await ctx.newPage(); await p.goto(url + '?test'); await p.evaluate(bot); await p.click('.unit .go'); await p.waitForTimeout(450); await p.click('#begin'); await p.waitForSelector('.intro >> text=Exercise 2 of 5', { timeout: 20000 }); await p.waitForTimeout(450); await p.click('#begin'); await p.waitForSelector('.table'); await p.keyboard.press('Escape'); await p.click('#quit');
+    assert.deepEqual(await p.evaluate(() => [Brain.game.lessons(), Brain.store.sessions.length]), [0, 1]); await p.waitForTimeout(500); assert(!await p.isVisible('#player')); assert.match(await p.textContent('.unit'), /1 of 5 done/);
+    await p.click('.unit .go'); assert.match(await p.textContent('.intro'), /Exercise 2 of 5/); return p;
   },
 };
 (async () => {

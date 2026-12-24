@@ -13,9 +13,13 @@ Progress is stored in `localStorage` (`sixfold.v1`). When the page runs as a cla
 
 ## Lessons and rewards
 
-A lesson is three exercises, a few rounds each, from the skills trained longest ago (`stats.plan`). Five lessons make a unit, with a chest after the third. Only sessions and events (`lesson`, `chest`, `freeze`) are stored. XP, gems, streaks, quests and badges are worked out from them in `Brain.game`, so two devices can merge without conflicts. Changing a reward value also changes past totals.
+`program.js` holds 13 weeks of daily lessons: a title and a real-life tip for each of the 91 days. The program moves on by one lesson per day at most, and a missed day moves nothing. More lessons on the same day are bonus lessons. `stats.lessonPlan(day)` picks each day's five exercises. Each runs for a set playing time (`LESSON_MS` in `core.js`), so a lesson takes 5 to 10 minutes at any speed. After day 91 the program starts over; add weeks to the end of the list to extend it. The program has three stages (weeks 1, 5 and 10). Each raises the difficulty target (`CLIMB`) and adds stretch rounds: two levels above the player's, with no cost for a miss. A chest opens after the fourth lesson of a week. Only sessions and events (`lesson`, `chest`, `freeze`) are stored. XP, gems, streaks, quests and badges are worked out from them in `Brain.game`, so two devices can merge without conflicts. Changing a reward value also changes past totals.
 
-The focus setting gives each lesson one memory and one awareness exercise (`FOCUS` in `core.js`). Exercises finished in a lesson are kept, so a lesson left halfway resumes.
+The focus setting gives each lesson two memory exercises and at least one awareness exercise (`FOCUS` in `core.js`). Exercises finished in a lesson are kept, so a lesson left halfway resumes.
+
+## Check-ins
+
+`checkin.js` holds a five-minute measurement at the start and after every 28 lesson days: delayed word memory, symbol matching, numbers backward, and questions about everyday slips. None of it is trained elsewhere, and it does not adapt. Keep it fixed: changing a part makes older results impossible to compare. The results are `check` events, shown under Progress.
 
 ## Calm mode, evenings, sound and touch
 

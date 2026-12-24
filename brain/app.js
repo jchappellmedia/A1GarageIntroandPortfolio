@@ -3,6 +3,7 @@
   'use strict';
   const { SKILLS, MAX, exercises, byId, store, stats, audio, game: G, fx, calm, night, FOCUS, mascot, sym, util: { esc, pick } } = Brain;
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  $$('nav a').forEach((a, i) => a.insertAdjacentHTML('afterbegin', sym(['tabpath', 'tabgrid', 'tabbars', 'tabdials'][i])));
   const main = $('main'), player = $('#player');
   const VIEWS = ['today', 'exercises', 'progress', 'about'];
   const icon = (ex, c = '') => `<svg class="icon ${c}" viewBox="0 0 48 48" aria-hidden="true">${ex.icon}</svg>`;
@@ -47,19 +48,19 @@
   const wardrobe = gems => `<ul class="wardrobe">${G.WEAR.map(w => { const own = G.owned().includes(w), on = store.settings.wear === w; return `<li>${mascot('happy', '', w)}<b>${WEARS[w]}</b><button type="button" data-wear="${w}" ${own || gems >= G.WEAR_PRICE ? '' : 'disabled'} aria-label="${own ? (on ? 'Take off' : 'Wear') : `Buy for ${G.WEAR_PRICE} gems`}: ${WEARS[w]}">${own ? (on ? 'Take off' : 'Wear') : `${sym('gem')}${G.WEAR_PRICE}`}</button></li>`; }).join('')}</ul>`;
 
   /* ---------- the path ---------- */
-  const UNITS = ['Warming up', 'Finding your feet', 'Sharper senses', 'Holding the thread', 'Quick turns', 'Deeper water', 'Long views', 'Fine detail'];
-  const unitName = u => UNITS[u] || `${UNITS[u % UNITS.length]}, round ${Math.floor(u / UNITS.length) + 1}`;
-  const STEP = 108, SWAY = [0, -62, -84, -30, 48, 78];
-  const path = (unit, done, part) => {
+  const P = Brain.program, unitName = P.weekName, CK = Brain.checkin, SPAN = { short: 6, standard: 8, long: 9 };
+  const about = () => `${G.PARTS} short exercises, about ${SPAN[store.settings.length]} minutes`;
+  const STEP = 108, SWAY = [0, -62, -84, -40, 40, 84, 62, 0];
+  const path = (unit, done, part, shut) => {
     const steps = []; for (let i = 0; i < G.LESSONS; i++) { steps.push({ n: unit * G.LESSONS + i }); if (i + 1 === G.CHEST_AFTER) steps.push({ chest: true }); }
     const flip = unit % 2 ? -1 : 1, at = steps.map((_, i) => [160 + flip * SWAY[i], 62 + i * STEP]), opened = G.chests().has('e-chest-' + unit), ready = done >= unit * G.LESSONS + G.CHEST_AFTER;
     const line = at.map(([x, y], i) => i ? `C${at[i - 1][0]} ${y - STEP / 2} ${x} ${y - STEP / 2} ${x} ${y}` : `M${x} ${y}`).join('');
     const now = steps.findIndex(s => s.n === done), guide = now >= 0 ? now : ready ? steps.length - 1 : 0, [gx, gy] = at[guide];
     return `<div class="trail" style="height:${steps.length * STEP + 24}px"><svg viewBox="0 0 320 ${steps.length * STEP + 24}" aria-hidden="true"><path d="${line}"/></svg><ol>${steps.map((s, i) => {
       const pos = `style="left:${at[i][0]}px;top:${at[i][1]}px"`;
-      if (s.chest) return `<li ${pos}><button type="button" class="node chest ${opened ? 'open' : ready ? 'ready' : ''}" ${ready && !opened ? `data-chest="${unit}"` : 'disabled'} aria-label="${opened ? 'Chest, opened' : ready ? 'Open the chest' : `Chest, opens after lesson ${G.CHEST_AFTER}`}">${sym('chest')}</button></li>`;
-      const last = s.n % G.LESSONS === G.LESSONS - 1, state = s.n < done ? 'past' : s.n === done ? 'now' : 'ahead', label = `Lesson ${s.n % G.LESSONS + 1}`;
-      return `<li ${pos}>${state === 'now' ? `<span class="bubble" aria-hidden="true">${part ? `${part} of ${G.PARTS}` : 'Start'}</span>` : ''}<button type="button" class="node ${state}" ${state === 'now' ? 'data-lesson' : 'disabled'} aria-label="${label}, ${{ past: 'done', now: 'start', ahead: 'locked' }[state]}">${sym(state === 'past' ? 'tick' : state === 'ahead' && !last ? 'lock' : last ? 'cup' : 'star')}</button></li>`;
+      if (s.chest) return `<li ${pos}><button type="button" class="node chest ${opened ? 'open' : ready ? 'ready' : ''}" ${ready && !opened ? `data-chest="${unit}"` : 'disabled'} aria-label="${opened ? 'Chest, opened' : ready ? 'Open the chest' : `Chest, opens after day ${G.CHEST_AFTER}`}">${sym('chest')}</button></li>`;
+      const last = s.n % G.LESSONS === G.LESSONS - 1, state = s.n < done ? 'past' : s.n === done ? 'now' : 'ahead', label = `Day ${s.n % G.LESSONS + 1}, ${P.day(s.n).title}`, wait = state === 'now' && shut;
+      return `<li ${pos}>${state === 'now' ? `<span class="bubble" aria-hidden="true">${wait ? 'Tomorrow' : part ? `${part} of ${G.PARTS}` : 'Start'}</span>` : ''}<button type="button" class="node ${wait ? 'ahead' : state}" ${state === 'now' && !wait ? 'data-lesson' : 'disabled'} aria-label="${esc(label)}, ${wait ? 'opens tomorrow' : { past: 'done', now: 'start', ahead: 'locked' }[state]}">${sym(state === 'past' ? 'tick' : state === 'ahead' && !last ? 'lock' : last ? 'cup' : 'star')}</button></li>`;
     }).join('')}</ol><div class="buddy" style="left:${gx > 160 ? gx - 175 : gx + 62}px;top:${gy - 52}px">${mascot(stats.days().has(Brain.dayKey()) ? 'cheer' : 'happy')}</div></div>`;
   };
   const views = {
@@ -67,21 +68,22 @@
     evening() {
       const late = new Date().getHours() < 6;
       return `<section class="dusk"><div>${mascot('sleepy')}<h1>${late ? 'Still awake?' : 'Winding down'}</h1>
-        <p>${late ? 'If sleep is not coming, it is fine to put this down and do something quiet in dim light until you feel sleepy.' : 'The path is resting until morning. Nothing here needs doing tonight.'}</p>
-        <button type="button" class="go" data-breathe="5">${sym('wind')}Breathe for 5 minutes</button><button type="button" data-one>One quiet exercise</button><button type="button" class="plain" id="awake">Show my path anyway</button></div></section>`;
+        <p>${late ? 'If sleep is not coming, it is fine to put this down and do something quiet in dim light until you feel sleepy.' : G.today().done ? 'Today’s lesson is done. Nothing here needs doing tonight.' : 'Today’s lesson can wait. The program never skips ahead without you.'}</p>
+        <button type="button" class="go" data-breathe="5">${sym('wind')}Breathe for 5 minutes</button><button type="button" data-one>One quiet exercise</button><button type="button" class="plain" id="awake">${G.today().done ? 'Show my path' : 'Show today’s lesson anyway'}</button></div></section>`;
     },
     path() {
-      const done = G.lessons(), unit = Math.floor(done / G.LESSONS), easy = calm(), run = stats.run(), day = G.day(), goal = store.settings.daily, race = G.race(), gems = G.gems(), plan = stats.plan(), part = G.parts().length, full = run.held >= G.MAX_FREEZES, owed = G.waiting().filter(u => u < unit), shown = stats.days().size;
+      const at = G.today(), d = P.day(at.n), done = at.total, unit = d.week, easy = calm(), run = stats.run(), day = G.day(), goal = store.settings.daily, race = G.race(), gems = G.gems(), part = G.parts().length, next = part ? stats.plan()[0] : null, full = run.held >= G.MAX_FREEZES, owed = G.waiting().filter(u => u < unit), shown = stats.days().size;
       const more = `<section><h2>Today’s quests</h2>${questList(G.quests())}</section>
           <section><h2>Your ${easy ? 'week' : 'streak'}</h2>${weekRow()}${easy ? '' : `<div class="shop"><span>${sym('ice')}</span><p><b>Streak freeze</b>Saves your streak on a day you miss. You have ${run.held} of ${G.MAX_FREEZES}.</p><button type="button" id="freeze" ${full || gems < G.FREEZE ? 'disabled' : ''}>${full ? 'Full' : `${sym('gem')}${G.FREEZE}`}</button></div>`}</section>
           <section><h2>Dress up Wrinkle</h2>${wardrobe(gems)}</section>
           ${easy ? '' : `<section><h2>You against last week</h2>${race.before || race.now ? `<div class="race">${[['This week', race.now], ['Last week', race.before]].map(([n, v], i) => `<div><span>${n}</span><i><b class="${i ? 'then' : ''}" style="width:${v / Math.max(race.now, race.before, 1) * 100}%"></b></i><em>${v} XP</em></div>`).join('')}</div><p>${!race.before ? 'This week sets the mark to beat.' : race.now > race.before ? 'You are ahead of the same days last week.' : `${race.before - race.now + 1} XP to pull ahead of the same days last week.`}</p>` : '<p>Your XP this week will race your XP from last week.</p>'}</section>`}`;
       return `<div class="learn"><ul class="stats" aria-label="Your totals"><li>${easy ? sym('star') : sym('flame', run.n ? '' : 'off')}<b>${easy ? shown : run.n}</b><span>${easy ? (shown === 1 ? 'day trained' : 'days trained') : 'day streak'}</span></li><li>${sym('gem')}<b>${gems}</b><span>gems</span></li><li>${sym('bolt')}<b>${G.xp()}</b><span>total XP</span></li></ul><section class="road">
-          <div class="unit"><div><p>Unit ${unit + 1}: ${unitName(unit)}</p><h1>${part ? 'Pick up where you left off' : done ? `Lesson ${done % G.LESSONS + 1} is ready` : 'Your first lesson'}</h1><p>${part ? `${part} of ${G.PARTS} done. Next: ` : ''}${plan.map(e => esc(e.name)).join(', ')}</p></div>
-            <button type="button" class="go" data-lesson>${part ? 'Continue' : 'Start'}</button><div class="small"><button type="button" data-one>Just one exercise</button><button type="button" data-breathe>${sym('wind')}Breathe</button></div></div>
-          ${owed.length ? `<button type="button" class="owed" data-chest="${owed[0]}">${sym('chest')}Open your chest from unit ${owed[0] + 1}</button>` : ''}
-          ${path(unit, done, part)}
-          <div class="later"><span>${sym('lock')}</span><p>Unit ${unit + 2}<b>${unitName(unit + 1)}</b></p></div></section>
+          <div class="unit"><div><p>Week ${unit + 1}, day ${d.dow + 1}: ${unitName(unit)}</p><h1>${at.done ? 'Today is done' : part ? 'Pick up where you left off' : d.title}</h1><p>${at.done ? `Tomorrow: ${P.day(at.n + 1).title}.` : part ? `${d.title}: ${part} of ${G.PARTS} done. Next: ${esc(next.name)}` : about()}</p></div>
+            <button type="button" class="go" data-lesson>${part ? 'Continue' : at.done ? 'Bonus lesson' : 'Start'}</button>${at.done ? `<p class="tip"><b>Try it today</b>${d.tip}</p>` : ''}<div class="small"><button type="button" data-one>Just one</button><button type="button" data-breathe>${sym('wind')}Breathe</button></div></div>
+          ${owed.length ? `<button type="button" class="owed" data-chest="${owed[0]}">${sym('chest')}Open your chest from week ${owed[0] + 1}</button>` : ''}
+          ${G.checkDue() ? `<button type="button" class="owed plain-card" data-check>${sym('eye')}<span>${G.checks().length ? 'Time for a check-in' : 'See where you are starting'}<small>A 5-minute check-in, whenever suits you</small></span></button>` : ''}
+          ${path(unit, done, part, at.done)}
+          <div class="later"><span>${sym('lock')}</span><p>Week ${unit + 2}<b>${unitName(unit + 1)}</b></p></div></section>
         <aside class="desk"><section><h2>${day.xp >= goal ? 'Daily goal met' : 'Daily goal'}</h2>${meter(day.xp, goal, 'XP today')}<label for="daily">XP a day</label><select id="daily">${G.DAILY.map((n, i) => `<option value="${n}" ${n === goal ? 'selected' : ''}>${n} XP, ${['light', 'regular', 'serious', 'intense'][i]}</option>`).join('')}</select></section>
           ${easy ? `<details><summary>Quests, rewards and your week</summary><div class="desk in">${more}</div></details>` : more}</aside></div>`;
     },
@@ -89,9 +91,22 @@
       return `<section class="band"><div class="wrap"><h1>Practice</h1><p class="sub">Want more of one thing? Full sessions here earn up to 20 XP and count toward your progress. Lessons on the path choose for you.</p>
         ${SKILLS.map(s => `<section class="skill" id="skill-${s.id}"><header><h2>${s.name}</h2><p>${s.about}</p></header><div class="exs">${exercises.filter(e => e.skill === s.id).map(e => card(e)).join('')}</div></section>`).join('')}</div></section>`;
     },
+    results() {
+      const c = G.checks(), a = c[0], z = c.at(-1), wait = G.checkIn();
+      if (!c.length) return `<h2>Is it working?</h2><p class="sub">Levels in the exercises show how good you are getting at the exercises. A check-in uses different tests, plus questions about everyday slips, so you can see whether anything changes beyond them. Do one now, then one every four weeks.</p><button type="button" class="go" data-check>Do the first check-in, 5 minutes</button>`;
+      const row = m => { const d = z[m.id] - a[m.id], good = m.up ? d > 0 : d < 0; return `<tr><th scope="row">${m.name}<small>${m.of}</small></th>${c.length > 1 ? `<td>${a[m.id]}</td>` : ''}<td><b>${z[m.id]}</b></td>${c.length > 1 ? `<td class="${d ? (good ? 'better' : 'worse') : ''}">${d ? `${Math.abs(d)} ${good ? 'better' : 'worse'}` : 'Same'}</td>` : ''}</tr>`; };
+      return `<h2>Is it working?</h2><p class="sub">${c.length > 1 ? `Your first check-in next to your latest, ${when(z.day, { month: 'long', day: 'numeric' })}.` : 'This is your starting point.'} ${wait ? `Next check-in after ${plural(wait, 'more lesson')}.` : 'Your next check-in is ready.'}</p>
+        <div class="scroll"><table class="checks"><thead><tr><td></td>${c.length > 1 ? '<th scope="col">First</th>' : ''}<th scope="col">${c.length > 1 ? 'Latest' : 'Start'}</th>${c.length > 1 ? '<th scope="col">Change</th>' : ''}</tr></thead><tbody>${CK.MEASURES.map(row).join('')}</tbody></table></div>
+        <p class="sub">Scores move with sleep, mood and time of day, and doing the tests again helps a little by itself. Trust a change that holds over two or more check-ins, and try to do them at the same time of day.</p>${c.length > 2 ? `<details class="log"><summary>Every check-in</summary><div class="scroll"><table><thead><tr><th>Date</th>${CK.MEASURES.map(m => `<th>${m.name}</th>`).join('')}</tr></thead><tbody>${[...c].reverse().map(e => `<tr><td>${when(e.day, { month: 'short', day: 'numeric' })}</td>${CK.MEASURES.map(m => `<td>${e[m.id]}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>` : ''}${wait ? '' : '<button type="button" class="go" data-check>Do the check-in, 5 minutes</button>'}`;
+    },
+    weeks() {
+      const at = G.today(), now = Math.floor(at.n / 7), first = Math.floor(now / P.WEEKS.length) * P.WEEKS.length;
+      return `<h2>Your 13 weeks</h2><p class="sub">One lesson a day. ${at.total ? `You have done ${at.total} of ${P.DAYS * (first / P.WEEKS.length + 1)}.` : ''} Miss a day and the next lesson waits for you. Open a week to see its lessons and tips.</p>
+        <div class="weeks">${P.WEEKS.map((_, i) => { const w = first + i, st = first ? -1 : [0, 4, 9].indexOf(i), did = Math.max(0, Math.min(7, at.total - w * 7)); return `${st < 0 ? '' : `<h3>${STAGES[st].name} <small>${['Learn the exercises and find your level', 'Harder rounds, two stretch rounds each', 'The hardest rounds, three stretch rounds each'][st]}</small></h3>`}<details class="${w === now ? 'on' : ''}"><summary><b>${w + 1}</b><span>${unitName(w)}</span><i role="img" aria-label="${did} of 7 done">${Array.from({ length: 7 }, (_, k) => `<u class="${k < did ? 'did' : ''}"></u>`).join('')}</i></summary><ol>${Array.from({ length: 7 }, (_, k) => P.day(w * 7 + k)).map((d, k) => `<li class="${k < did ? 'did' : ''}"><b>${d.title}</b>${k < did ? `<span>${d.tip}</span>` : ''}</li>`).join('')}</ol></details>`; }).join('')}</div>`;
+    },
     progress() {
       const all = store.sessions;
-      if (!all.length) return `<section class="band"><div class="wrap empty"><h1>Progress</h1><p class="sub">Finish one lesson and your levels will show here.</p><button type="button" class="go" data-lesson>Start a lesson</button></div></section>`;
+      if (!all.length) return `<section class="band"><div class="wrap empty"><h1>Progress</h1><p class="sub">Finish one lesson and your levels will show here.</p><button type="button" class="go" data-lesson>Start a lesson</button></div></section><section class="band"><div class="wrap">${views.results()}${views.weeks()}</div></section>`;
       const mins = new Set(all.map(s => s.day)).size, played = exercises.filter(e => stats.of(e.id).length);
       const up = played.map(e => { const a = stats.of(e.id); return { e, a, gain: a.length > 1 ? stats.level(e.id) - a[0].level : null }; });
       const best = up.filter(u => u.gain > 0.05).sort((x, y) => y.gain - x.gain)[0];
@@ -99,7 +114,8 @@
       return `<section class="hero band"><div class="wrap"><div class="lead"><h1>${best ? `${esc(best.e.name)} is up ${best.gain.toFixed(1)} levels` : 'Your starting levels are set'}</h1>
         <p class="sub">${best ? 'That is your biggest gain, comparing your last three sessions with your first.' : 'Each part of the brain deepens in color as that skill climbs.'}</p>
         </div>${brain()}</div></section><section class="band"><div class="wrap"><dl class="tiles"><div><dt>Sessions</dt><dd>${all.length}</dd></div><div><dt>Days trained</dt><dd>${mins}</dd></div><div><dt>Best streak</dt><dd>${stats.run().best}</dd></div><div><dt>Exercises tried</dt><dd>${played.length} of ${exercises.length}</dd></div></dl>
-        <h2>Badges</h2><ul class="badges">${badges.map(b => `<li class="${b.done ? 'done' : ''}">${sym({ s: 'flame', c: 'bolt', l: 'cup', a: 'cup' }[b.id[0]] || 'star')}<b>${b.name}</b><span>${b.how}${b.done ? '' : `<br>${b.have} of ${b.goal}`}</span></li>`).join('')}</ul>
+        ${views.results()}${views.weeks()}
+        <h2>Badges</h2><ul class="badges">${badges.map(b => `<li class="${b.done ? 'done' : ''}">${sym({ s: 'flame', c: 'bolt', l: 'cup', a: 'cup', m: 'cup' }[b.id[0]] || 'star')}<b>${b.name}</b><span>${b.how}${b.done ? '' : `<br>${b.have} of ${b.goal}`}</span></li>`).join('')}</ul>
         <h2>Level by skill</h2><div class="bars">${SKILLS.map(s => { const v = stats.skill(s.id); return `<div><span>${s.name}</span><i><b style="width:${v === null ? 0 : v / MAX * 100}%"></b></i><em>${v === null ? 'Not trained' : v.toFixed(1)}</em></div>`; }).join('')}</div>
         <h2>Level by session</h2><p class="sub">Each chart runs from level 1 to ${MAX}. Point at or tap a chart to read a session.</p>
         <div class="lines">${up.map(({ e, a, gain }) => `<figure data-ex="${e.id}"><figcaption><b>${esc(e.name)}</b><span class="read">${gain === null ? 'First session' : `${gain >= 0 ? '+' : '−'}${Math.abs(gain).toFixed(1)} since the start`}</span></figcaption><svg role="img" aria-label="${esc(e.name)}, ${a.length} ${a.length === 1 ? 'session' : 'sessions'}, latest level ${a[a.length - 1].level.toFixed(1)}"></svg></figure>`).join('')}</div>
@@ -110,18 +126,18 @@
       const check = (id, on, name, note) => `<label class="check"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}><span>${name}<small>${note}</small></span></label>`;
       return `<section class="band"><div class="wrap two"><div class="form"><h1>Settings</h1>
           ${check('calm', o.calm, 'Calm mode', 'No time limits on answers, easier rounds, softer misses, and days you showed up instead of a streak you can lose. Levels run a little higher with it on.')}
-          ${check('focus', o.focus, 'Focus on memory and awareness', 'Every lesson has one memory exercise, one awareness exercise and one of anything else.')}
+          ${check('focus', o.focus, 'Focus on memory and awareness', 'Every lesson has two memory exercises, at least one awareness exercise, and something different.')}
           ${check('sound', o.sound, 'Sound effects', 'Off by themselves during the evening.')}
           ${check('haptics', o.haptics, 'Vibration', 'A light buzz with each answer, on phones that support it.')}
           <label for="evening">Evening wind-down starts at</label><select id="evening">${G.EVENINGS.map(h => `<option value="${h}" ${o.evening === h ? 'selected' : ''}>${h ? `${h - 12} PM` : 'Never'}</option>`).join('')}</select><p class="sub">Until 6 AM the screen turns warm and dim, sounds stop, and breathing comes first.</p>
-          <label for="length">Lesson length</label><select id="length">${[['short', 'Short'], ['standard', 'Standard'], ['long', 'Long']].map(([v, n]) => `<option value="${v}" ${o.length === v ? 'selected' : ''}>${n}</option>`).join('')}</select>
+          <label for="length">Lesson length</label><select id="length">${[['short', 'Short'], ['standard', 'Standard'], ['long', 'Long']].map(([v, n]) => [v, `${n}, about ${SPAN[v]} minutes`]).map(([v, n]) => `<option value="${v}" ${o.length === v ? 'selected' : ''}>${n}</option>`).join('')}</select>
           <h2>Your data</h2><p>${store.where === 'account' ? 'Progress is saved to your account on this page and to this browser.' : 'Progress is saved in this browser only. Copy a backup to move it or keep it safe.'}</p>
           <button type="button" id="copy">Copy backup</button><label for="paste">Restore from a backup</label><textarea id="paste" rows="3" placeholder="Paste your backup here"></textarea><button type="button" id="restore">Restore</button>
           <button type="button" id="reset" class="danger">Erase all progress</button><p id="note" role="status"></p></div>
         <div class="prose"><h2>How it works</h2>
-        <p>A lesson is three short exercises. Stop any time: finished exercises are kept and the lesson picks up where you left it. Each exercise earns up to 10 XP, finishing a lesson adds 10, and eight right in a row adds 5.</p>
-        <p>Each exercise has ${MAX} levels. Answer well and it gets harder. Miss, and it eases off. It settles where you get about ${o.calm ? 'five in six' : 'three in four'} right, so misses are part of it. Your level is the average difficulty over the second half of an exercise, and it compares you with yourself only.</p>
-        <h2>What to expect</h2><p>Practice reliably makes people better at the tasks they practice. Whether that carries over to everyday life is debated among researchers, and it varies by exercise. That is why lessons end with a small thing to try in real life.</p>
+        <p>The program runs for 13 weeks, with one lesson a day. Miss a day and nothing is lost: the next lesson waits. After today’s lesson you can play bonus lessons or practice, and they do not use up tomorrow’s.</p><p>A lesson is ${G.PARTS} short exercises. Stop any time: finished exercises are kept and the lesson picks up where you left it. Each exercise earns up to 10 XP, finishing a lesson adds 10, and eight right in a row adds 5.</p>
+        <p>Each exercise has ${MAX} levels. Answer well and it gets harder. Miss, and it eases off. It settles where you get about ${(o.calm ? ['five in six', 'four in five', 'three in four'] : ['three in four', 'seven in ten', 'two in three'])[G.stage()]} right, so misses are part of it. That target gets harder in week 5 and again in week 10. Stretch rounds, from week 2, are two levels above yours: clearing one moves you up, and a miss costs nothing. Your level is the average difficulty over the second half of an exercise, and it compares you with yourself only.</p>
+        <h2>What to expect</h2><p>Practice reliably makes people better at the tasks they practice. Whether that carries over to everyday life is debated among researchers, and it varies by exercise. In reviews of trials with older adults, programs that train several skills carried over better than single-skill ones, by a small amount on average. Speed training gave some of the clearer everyday gains.</p><p>So Sixfold trains several skills, adapts to you, ends each lesson with something to use in real life, and has check-ins that measure you on tests you do not train. It cannot promise a result. The check-ins are there so you can see for yourself.</p><p>Sleep, regular movement, time with people and treating hearing or health problems matter for your brain too. An app does not replace them.</p>
         <p>In trials, slow breathing lowered stress and anxiety by a small to moderate amount on average. People who did it before bed reported better sleep, though measurements of their sleep were less clear.</p>
         <p>Sixfold is for practice and fun. It is not a medical device and cannot diagnose or treat anything. If worry, sleep, attention or memory keep getting in your way, talk to a doctor. The brain drawing is a picture, not a map of where skills live.</p></div></div></section>`;
     },
@@ -166,21 +182,21 @@
   const snapshot = () => ({ day: Brain.dayKey(), quests: G.quests().filter(q => q.done).map(q => q.id), badges: G.badges().filter(b => b.done).map(b => b.id), xp: G.day().xp });
 
   /* The table both modes play on. `bar` is the share of the whole already done, `span` the share this exercise adds. */
-  const play = (ex, { rounds = 0, bar = 0, span = 1, combo = { now: 0, best: 0, right: 0 } } = {}) => new Promise((done, fail) => {
+  const play = (ex, { ms = 0, bar = 0, span = 1, combo = { now: 0, best: 0, right: 0 } } = {}) => new Promise((done, fail) => {
     const mine = tour;
     show(`<div class="table"><header><button type="button" id="pause" aria-label="Pause">${'<svg class="sym" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h5v18H5zM14 3h5v18h-5z"/></svg>'}</button><div class="track" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100"><i></i></div><span class="combo" aria-label="${calm() ? 'Right so far' : 'Right in a row'}">${sym(calm() ? 'star' : 'flame')}<b></b></span></header><p class="heading"><b id="ptitle">${esc(ex.name)}</b><span class="lvl"></span></p><div class="stage"></div><div class="verdict" role="status"></div>
-      <div class="over" hidden><div>${mascot('think')}<h2>Paused</h2><p>Take your time. This round starts fresh when you come back.</p><ul class="recall">${ex.how.map(h => `<li>${esc(h)}</li>`).join('')}</ul><button type="button" class="go" id="resume">Keep going</button><button type="button" id="quit">${rounds ? 'Stop here, keep what I finished' : 'Leave without saving'}</button></div></div></div>`);
+      <div class="over" hidden><div>${mascot('think')}<h2>Paused</h2><p>Take your time. This round starts fresh when you come back.</p><ul class="recall">${ex.how.map(h => `<li>${esc(h)}</li>`).join('')}</ul><button type="button" class="go" id="resume">Keep going</button><button type="button" id="quit">${ms ? 'Stop here, keep what I finished' : 'Leave without saving'}</button></div></div></div>`);
     const over = $('.over'), verdict = $('.verdict'), stage = $('.stage'), track = $('.track'), flame = $('.combo');
     const setCombo = () => { const n = calm() ? combo.right : combo.now; flame.classList.toggle('lit', n > 1); $('b', flame).textContent = n; }; setCombo();
-    let practising = false;
+    let practising = false, stretch = false;
     const g = game = Brain.run(ex, stage, {
-      progress(p) { practising = p.practice; $('.lvl').textContent = p.practice ? `Practice ${p.i + 1} of ${p.total}` : `Level ${p.level}`; const v = Math.round((bar + span * (p.practice ? 0 : p.i / p.total)) * 100); $('i', track).style.width = v + '%'; track.setAttribute('aria-valuenow', v); },
+      progress(p) { practising = p.practice; stretch = !!p.stretch; $('.lvl').textContent = p.practice ? `Practice ${p.i + 1} of ${p.total}` : `${stretch ? 'Stretch round, level' : 'Level'} ${p.level}`; $('.lvl').classList.toggle('stretch', stretch); const v = Math.round((bar + span * (p.practice ? 0 : p.share)) * 100); $('i', track).style.width = v + '%'; track.setAttribute('aria-valuenow', v); },
       async feedback(ok, ctx) {
-        const next = practising ? combo.now : ok ? combo.now + 1 : 0, big = ok && !practising && next % 5 === 0;
-        fx(big ? 'streak' : ok ? 'right' : 'miss', practising ? 1 : next); verdict.className = 'verdict show ' + (ok ? 'ok' : 'no'); verdict.textContent = big ? `${next} in a row!` : ok ? pick(PRAISE) : pick(calm() ? EASE : MISS);
-        try { await ctx.sleep(big ? 850 : ok ? 500 : 800); if (ok && !practising) combo.right++; combo.now = next; combo.best = Math.max(combo.best, next); setCombo(); } finally { verdict.className = 'verdict'; verdict.textContent = ''; }
+        const next = practising || (stretch && !ok) ? combo.now : ok ? combo.now + 1 : 0, big = ok && !practising && next % 5 === 0;
+        fx(big || (stretch && ok) ? 'streak' : ok ? 'right' : 'miss', practising ? 1 : next); verdict.className = 'verdict show ' + (ok ? 'ok' : 'no'); verdict.textContent = big ? `${next} in a row!` : stretch ? (ok ? 'Stretch cleared!' : 'That was a hard one. No cost') : ok ? pick(PRAISE) : pick(calm() ? EASE : MISS);
+        try { await ctx.sleep(big || stretch ? 1000 : ok ? 500 : 800); if (ok && !practising) combo.right++; combo.now = next; combo.best = Math.max(combo.best, next); setCombo(); } finally { verdict.className = 'verdict'; verdict.textContent = ''; }
       },
-    }, { rounds });
+    }, { ms });
     const pause = () => { if (game !== g || !over.hidden) return; g.pause(); over.hidden = false; stage.inert = true; $('#resume').focus(); };
     const resume = () => { over.hidden = true; stage.inert = false; audio.unlock(); g.resume(); };
     stage.addEventListener('click', e => { if (e.target.closest('button, [data-hit]')) Brain.buzz(6); }); $('#pause').onclick = pause; $('#resume').onclick = resume; $('#quit').onclick = close; player.pause = pause; player.resume = () => over.hidden ? pause() : resume();
@@ -220,52 +236,65 @@
   /* Counts the XP up with a tick for each step. */
   const countUp = async to => { const el = $('[data-count]', player); if (!el || night() || matchMedia('(prefers-reduced-motion: reduce)').matches) return; const steps = Math.min(to, 10); await new Promise(r => setTimeout(r, 650)); for (let i = 1; i <= steps && el.isConnected; i++) { el.textContent = '+' + Math.round(to * i / steps); fx('count', i); await new Promise(r => setTimeout(r, 55)); } };
 
-  /* One small thing to try away from the screen, matched to what was just practiced. */
-  const TIPS = {
-    'look-around': 'When you next walk into a room, find the exits and three things that stand out.',
-    'what-changed': 'Before you leave a room, take one slow look at it. When you come back, ask what is different.',
-    'side-glance': 'On your next walk, look ahead and notice what is at the edges without turning your head.',
-    flock: 'In your next busy place, pick two people and keep track of where they go for a minute.',
-    'way-home': 'On your next trip, stop once and point toward home before you check a map.',
-    'path-back': 'Put your keys down and say out loud where you put them.',
-    'echo-cards': 'Before you check your shopping list, name the last three things on it.',
-    'name-faces': 'When you meet someone, say their name back to them once.',
-    'read-look': 'In your next chat, notice the other person’s face before you answer.',
-    'lone-arrow': 'Do your next small job with your phone in another room.',
-    'rule-shift': 'Finish one small task all the way before you open the next.',
-    'sound-sweep': 'Close your eyes for a moment and count the sounds you can hear.',
-    'next-shape': 'Look for a pattern on your next walk: tiles, windows, fence posts.',
-    turnabout: 'Before you load a bag or a dishwasher, picture how it will fit.',
-  };
   const gains = parts => `<ul class="gains">${parts.map(({ ex, s, was }) => { const n = Math.round(s.next), d = was === null ? null : n - Math.round(was); return `<li>${icon(ex)}<b>${esc(ex.name)}</b><span>${d === null ? 'Starts at level ' : d > 0 ? 'Up to level ' : 'Level '}${n}</span></li>`; }).join('')}</ul>`;
+
+  const STAGES = [{ name: 'Foundation', weeks: 'Weeks 1 to 4', news: 'From tomorrow each exercise has a stretch round: two levels above yours, and a miss costs nothing.' },
+    { name: 'Build', weeks: 'Weeks 5 to 9', news: 'You are moving up to the Build stage: harder rounds, and two stretch rounds in each exercise.' }, { name: 'Challenge', weeks: 'Weeks 10 to 13', news: 'You are moving up to the Challenge stage: the hardest rounds yet, and three stretch rounds in each exercise.' }];
+  /* At the end of each week: how far each exercise has come since its first session. */
+  const recap = d => {
+    const up = exercises.map(ex => ({ ex, a: stats.of(ex.id) })).filter(x => x.a.length > 1).map(({ ex, a }) => ({ ex, from: a[0].level, to: stats.level(ex.id) })).filter(x => x.to - x.from > 0.05).sort((x, y) => (y.to - y.from) - (x.to - x.from)).slice(0, 3), end = d.n === P.DAYS - 1;
+    return `<div class="card party">${sym('cup', 'huge')}<h1 id="ptitle">${end ? 'You did all 13 weeks' : `Week ${d.week + 1} is done`}</h1><p>${end ? `${P.DAYS} days of lessons. Tomorrow the program starts a second round at the levels you have reached.` : `Next week: ${unitName(d.week + 1)}.${[6, 27, 62].includes(d.n) ? ' ' + STAGES[G.stage(d.n + 1)].news : ''}`}</p>${up.length ? `<p>Your biggest climbs since you started:</p><ul class="gains">${up.map(x => `<li>${icon(x.ex)}<b>${esc(x.ex.name)}</b><span>Level ${x.from.toFixed(1)} to ${x.to.toFixed(1)}</span></li>`).join('')}</ul>` : '<p>Your starting levels are set.</p>'}${on}</div>`;
+  };
 
   /* Plays what is left of the current lesson, or only its next exercise. */
   const lesson = async (one = false) => {
-    if (night()) one = true;
-    openPlayer(); audio.unlock(); const mine = ++tour, before = snapshot(), kept = G.parts(), combo = { now: 0, best: 0, right: 0 }, parts = [], number = G.lessons() % G.LESSONS + 1; let n = kept.length;
+    if (night() && !awake) one = true;
+    openPlayer(); audio.unlock(); const mine = ++tour, before = snapshot(), kept = G.parts(), combo = { now: 0, best: 0, right: 0 }, parts = [], bonus = G.today().done, today = P.day(G.today().n); let n = kept.length;
     while (n < G.PARTS) {
       let ex = stats.plan()[0]; const other = exercises.find(e => e.skill === ex.skill && !e.audio), step = `Exercise ${n + 1} of ${G.PARTS}`;
       if (await intro(ex, { step, swap: !!ex.audio && !!other, auto: true }) === 'swap') { ex = other; if (await intro(ex, { step }) !== 'play') return; }
       if (tour !== mine) return;
       const was = stats.of(ex.id).length ? stats.startLevel(ex.id) : null;
-      let s; try { s = await play(ex, { rounds: Brain.lessonRounds(ex), bar: n / G.PARTS, span: 1 / G.PARTS, combo }); } catch (e) { return broke(ex, e); }
+      let s; try { s = await play(ex, { ms: Brain.lessonMs(), bar: n / G.PARTS, span: 1 / G.PARTS, combo }); } catch (e) { return broke(ex, e); }
       if (tour !== mine) return;
       parts.push({ ex, s, was, ok: store.add(s) }); n++; if (one) break;
     }
     const whole = n >= G.PARTS, best = Math.max(combo.best, ...kept.map(s => s.combo || 0)), saved = (whole ? store.log('lesson', { combo: best }) : true) && parts.every(p => p.ok);
-    const xp = parts.reduce((m, p) => m + G.xpOf(p.s), 0) + (whole ? G.lessonXp({ combo: best }) : 0), tip = TIPS[(parts.find(p => FOCUS.awareness.includes(p.ex.id)) || parts.at(-1)).ex.id];
+    const xp = parts.reduce((m, p) => m + G.xpOf(p.s), 0) + (whole ? G.lessonXp({ combo: best }) : 0);
     if (night()) {
       show(`<div class="card party result">${mascot('sleepy', 'huge')}<h1 id="ptitle">That is enough for tonight</h1><p>It is saved. The rest can wait for morning.</p>${saved ? '' : unsaved}<button type="button" class="go" data-close>Good night</button><button type="button" data-breathe="5">Breathe for 5 minutes</button></div>`); lock(); $('.go', player).focus(); return;
     }
     fx(whole ? 'done' : 'reward');
-    show(`<div class="card party result">${whole ? confetti() : ''}${mascot('cheer', 'huge')}<h1 id="ptitle">${whole ? `Lesson ${number} complete` : 'One done, and it counts'}</h1>
+    show(`<div class="card party result">${whole ? confetti() : ''}${mascot('cheer', 'huge')}<h1 id="ptitle">${!whole ? 'One done, and it counts' : bonus ? 'Bonus lesson complete' : `${today.title}: done`}</h1>
       <dl class="loot"><div>${sym('bolt')}<dt>XP</dt><dd data-count>+${xp}</dd></div>${whole ? `<div>${sym('gem')}<dt>Gems</dt><dd>+${G.PAY.lesson}</dd></div>` : `<div>${sym('star')}<dt>This lesson</dt><dd>${n} of ${G.PARTS}</dd></div>`}<div>${sym('flame')}<dt>Best run</dt><dd>${best}</dd></div></dl>${gains(parts)}${saved ? '' : unsaved}${on}</div>`);
     countUp(xp); await tap('#on'); if (tour !== mine) return;
     await rewards(before); if (tour !== mine) return;
-    const next = `Up next: ${stats.plan().map(e => esc(e.name)).join(', ')}.`, stop = calm() || one;
-    show(`<div class="card party">${mascot('happy', 'huge')}<h1 id="ptitle">${stop ? 'A good place to stop' : G.day().xp >= store.settings.daily ? 'Goal met. One more?' : 'Ready for the next one?'}</h1><p class="tip"><b>Try it today</b>${tip}</p><p>${next}</p>
-      ${stop ? `<button type="button" class="go" data-close>Done for now</button><button type="button" id="more">${whole ? 'One more' : 'Keep going'}</button>` : '<button type="button" class="go" id="more">Next lesson</button><button type="button" data-close>That’s it for now</button>'}</div>`);
+    if (whole && !bonus && today.dow === 6) { fx('reward'); show(recap(today)); await tap('#on'); if (tour !== mine) return; }
+    const next = whole || bonus ? `Tomorrow: ${P.day(G.today().n + 1).title}.` : `Next in this lesson: ${esc(stats.plan()[0].name)}.`, stop = calm() || one;
+    show(`<div class="card party">${mascot('happy', 'huge')}<h1 id="ptitle">${stop ? 'A good place to stop' : G.day().xp >= store.settings.daily ? 'Goal met. One more?' : 'Up for a bonus lesson?'}</h1><p class="tip"><b>Try it today</b>${today.tip}</p><p>${next}</p>
+      ${stop ? `<button type="button" class="go" data-close>Done for now</button><button type="button" id="more">${whole ? 'Bonus lesson' : 'Keep going'}</button>` : '<button type="button" class="go" id="more">Bonus lesson</button><button type="button" data-close>That’s it for now</button>'}</div>`);
     const more = tap('#more'); if (stop) $('.go', player).focus(); await more; if (tour === mine) lesson(one && whole);
+  };
+
+  /* The check-in. Leaving the page restarts the part you were in. Nothing is saved until the end. */
+  const checkin = async () => {
+    openPlayer(); const mine = ++tour, still = () => tour === mine, memo = {}, before = G.checks(); let ctl = null;
+    const card = (html, tag = '') => show(`<div class="card intro"><button type="button" class="x" data-close aria-label="Close">×</button>${tag ? `<p class="tag">${tag}</p>` : mascot('think', 'huge')}${html}</div>`);
+    card(`<h1 id="ptitle">${before.length ? 'Time to check in' : 'Your starting point'}</h1><p>Five short parts, about 5 minutes. This is a measurement, not a lesson: it will not adapt, and some of it is meant to be hard. Find a quiet spot and do not write anything down.</p><button type="button" class="go" id="on">Begin</button>`);
+    await tap('#on'); if (!still()) return;
+    for (const [i, part] of CK.PARTS.entries()) {
+      for (let again = false; ; again = true) {
+        card(`<h1 id="ptitle">${part.name}</h1><p>${again ? 'That part was interrupted, so it starts over. ' : ''}${part.how}</p><button type="button" class="go" id="on">Start</button>`, `Part ${i + 1} of ${CK.PARTS.length}`); player.pause = player.resume = null;
+        await tap('#on'); if (!still()) return; audio.unlock();
+        show(`<div class="table"><header><button type="button" class="x" id="quit" aria-label="Stop the check-in">×</button><div class="track" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${i * 20}"><i style="width:${i * 20}%"></i></div></header><h1 id="ptitle" class="hush">${part.name}</h1><div class="stage check"></div></div>`);
+        ctl = new AbortController(); const c = ctl; player.pause = () => c.abort(); player.resume = () => c.abort(); $('#quit').onclick = () => { c.abort(); close(); };
+        try { await part.run(CK.makeCtx($('.stage'), 1, c.signal, false), memo); if (!still()) return; if (!c.signal.aborted) break; }
+        catch (e) { if (!still()) return; if (e.name !== 'AbortError') { player.pause = player.resume = null; console.error(e); show('<div class="card"><h1 id="ptitle">The check-in broke</h1><p>Something went wrong, and nothing was saved.</p><button type="button" class="go" data-close>Back to Sixfold</button></div>'); return; } }
+        finally { c.abort(); }
+      }
+    }
+    player.pause = player.resume = null; const r = CK.result(memo), ok = store.log('check', r), first = before[0]; fx('done');
+    show(`<div class="card party result">${mascot('happy', 'huge')}<h1 id="ptitle">${first ? 'Check-in saved' : 'That is your starting point'}</h1><ul class="gains">${CK.MEASURES.map(m => `<li><b>${m.name}</b><span>${first ? `${first[m.id]}, now ` : ''}${r[m.id]}</span></li>`).join('')}</ul><p>${first ? 'First check-in next to today. One check-in can swing by chance, so look for changes that last.' : 'Not a grade. It is only here to compare with yourself in four weeks.'} You will find it under Progress.</p>${ok ? '' : unsaved}<button type="button" class="go" data-close>Done</button></div>`); lock(); $('.go', player).focus();
   };
 
   /* Slow breathing: in for four seconds, out for six, which is six breaths a minute. */
@@ -307,13 +336,14 @@
 
   /* ---------- events ---------- */
   document.addEventListener('click', e => {
-    const t = e.target.closest('[data-play],[data-lesson],[data-one],[data-breathe],[data-wear],[data-chest],[data-close],[data-skill],#awake,#freeze,#copy,#restore,#reset'); if (!t) return;
+    const t = e.target.closest('[data-play],[data-lesson],[data-one],[data-breathe],[data-wear],[data-check],[data-chest],[data-close],[data-skill],#awake,#freeze,#copy,#restore,#reset'); if (!t) return;
     const note = m => $('#note').textContent = m;
     if (t.dataset.play) solo(byId(t.dataset.play));
     else if ('lesson' in t.dataset) lesson();
     else if ('one' in t.dataset) lesson(true);
     else if ('breathe' in t.dataset) { if (!locked) breathe(+t.dataset.breathe); }
     else if (t.dataset.wear) { const w = t.dataset.wear; if (!G.owned().includes(w)) { if (G.buyWear(w)) fx('reward'); } else store.set({ wear: store.settings.wear === w ? '' : w }); $(`[data-wear=${w}]`)?.focus(); }
+    else if ('check' in t.dataset) checkin();
     else if (t.id === 'awake') { awake = true; render(); }
     else if (t.dataset.chest) { const u = +t.dataset.chest; if (G.chests().has('e-chest-' + u)) return; openPlayer(); tour++; audio.unlock(); G.openChest(u); fx('chest'); show(chestCard('<button type="button" class="go" data-close>Continue</button>')); lock(); $('.go', player).focus(); }
     else if (t.id === 'freeze') { if (!locked) { lock(); if (G.buyFreeze()) fx('reward'); ($('#freeze:enabled') || $('main .go')).focus({ preventScroll: true }); } }

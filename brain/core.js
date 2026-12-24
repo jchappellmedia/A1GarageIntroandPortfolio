@@ -19,7 +19,7 @@
   const FOCUS = { memory: ['path-back', 'echo-cards', 'name-faces', 'what-changed'], awareness: ['look-around', 'side-glance', 'flock', 'way-home'] };
   const QUIET = ['path-back', 'name-faces', 'next-shape', 'turnabout', 'look-around', 'what-changed'];         // unhurried enough for the evening
   const LENGTH = { short: 0.6, standard: 1, long: 1.5 };
-  const list = [];
+  const list = [], plans = {};
   const byId = id => list.find(e => e.id === id);
   const register = ex => {
     for (const k of ['id', 'name', 'skill', 'blurb', 'how', 'icon', 'measure', 'trial'])
@@ -62,8 +62,10 @@
   /* Everything else that happened: a finished lesson, an opened chest, a bought streak freeze.
      XP, gems, streaks and quests are all worked out from these and the sessions, so two devices merge cleanly. */
   const cleanEvent = e => {
-    if (!e || typeof e.id !== 'string' || !/^e-[\w-]{1,60}$/.test(e.id) || !['lesson', 'chest', 'freeze', 'breathe', 'wear'].includes(e.kind) || !num(e.at)) return null;
-    return { id: e.id, kind: e.kind, at: e.at, day: /^\d{4}-\d\d-\d\d$/.test(e.day) ? e.day : dayKey(e.at), ...(e.kind === 'lesson' && { combo: num(e.combo) ? clamp(Math.round(e.combo), 0, 999) : 0 }) };
+    if (!e || typeof e.id !== 'string' || !/^e-[\w-]{1,60}$/.test(e.id) || !['lesson', 'chest', 'freeze', 'breathe', 'wear', 'check'].includes(e.kind) || !num(e.at)) return null;
+    if (e.kind === 'check' && !['words', 'speed', 'span', 'slips'].every(k => num(e[k]))) return null;
+    return { id: e.id, kind: e.kind, at: e.at, day: /^\d{4}-\d\d-\d\d$/.test(e.day) ? e.day : dayKey(e.at), ...(e.kind === 'lesson' && { combo: num(e.combo) ? clamp(Math.round(e.combo), 0, 999) : 0 }),
+      ...(e.kind === 'check' && { words: clamp(Math.round(e.words), 0, 12), speed: clamp(Math.round(e.speed), 0, 200), span: clamp(Math.round(e.span), 0, 16), slips: clamp(Math.round(e.slips), 0, 24) }) };
   };
   const cleanSettings = s => {
     const o = { ...DEFAULTS };
@@ -173,18 +175,33 @@
     streak: () => stats.run().n,
     week() { const t = dayKey(), wd = (new Date().getDay() + 6) % 7, d = stats.days(), ice = stats.run().frozen; return Array.from({ length: 7 }, (_, i) => { const key = addDays(t, i - wd); return { key, done: d.has(key), ice: ice.has(key), today: key === t, future: key > t }; }); },
     startLevel(id) { const l = stats.of(id).at(-1); return !l ? 1 : l.next ?? clamp(Math.floor(l.level) - 1, 1, MAX); },
-    /* What is left of the current lesson. With the focus setting on, every lesson has one memory exercise, one awareness
-       exercise and one from the rest. Otherwise it takes the skills trained longest ago. */
-    plan() {
-      const a = data.sessions, part = game.parts().map(s => s.ex), left = PARTS - part.length;
-      const last = f => a.reduce((m, s) => f(s) && s.at > m ? s.at : m, 0), count = id => a.filter(s => s.ex === id).length;
-      const order = es => [...es].sort((x, y) => last(z => z.ex === x.id) - last(z => z.ex === y.id) || count(x.id) - count(y.id));
-      const pool = night() ? list.filter(e => QUIET.includes(e.id)) : list, out = [];
-      const groups = data.settings.focus ? [e => FOCUS.memory.includes(e.id), e => FOCUS.awareness.includes(e.id), e => !Object.values(FOCUS).flat().includes(e.id)]
-        : SKILLS.map((s, i) => ({ s, t: last(x => byId(x.ex)?.skill === s.id), i })).sort((x, y) => x.t - y.t || x.i - y.i).map(({ s }) => e => e.skill === s.id);
-      for (const g of groups) if (out.length < left && !part.some(id => g(byId(id)))) { const e = order(pool.filter(g))[0]; if (e) out.push(e); }
-      for (const e of order(pool)) if (out.length < left && !out.includes(e) && !part.includes(e.id)) out.push(e);
+    /* The exercises of one lesson. `day` counts from 0; `last` says when each was last used, `met` counts pairs used together.
+       With the focus setting on: memory, awareness, one of the rest, memory again, then awareness or one of the rest in turn.
+       With it off: five of the six skills. In the first two weeks new exercises arrive a few at a time. */
+    pickLesson(day, focus, last, met = () => 0) {
+      const rest = list.filter(e => !FOCUS.memory.includes(e.id) && !FOCUS.awareness.includes(e.id)).map(e => e.id), open = day < 7 ? 3 : day < 14 ? 4 : 99, out = [];
+      const M = FOCUS.memory, A = FOCUS.awareness, slots = focus ? [M, A, rest, M, day % 2 ? A : rest].map(g => g.filter(byId).slice(0, open)) : SKILLS.filter((_, i) => i !== day % SKILLS.length).map(s => list.filter(e => e.skill === s.id).map(e => e.id));
+      for (const g of slots) { const id = g.filter(id => !out.includes(id)).sort((x, y) => mean(out.map(o => met(x, o))) - mean(out.map(o => met(y, o))) + (last(x) - last(y)) * (day < 14 ? 100 : 1) || g.indexOf(x) - g.indexOf(y))[0]; if (id) out.push(id); }
       return out;
+    },
+    /* The program's exercises for a day. The same day always gets the same ones, on every device. */
+    lessonPlan(day, focus = data.settings.focus) {
+      const table = plans[focus] ||= { days: [], last: {}, met: {} }, pair = (x, y) => [x, y].sort().join();
+      while (table.days.length <= day) {
+        const d = table.days.length, ids = stats.pickLesson(d, focus, id => table.last[id] ?? -99, (x, y) => table.met[pair(x, y)] || 0);
+        ids.forEach((x, i) => { table.last[x] = d; ids.slice(i + 1).forEach(y => { const k = pair(x, y); table.met[k] = (table.met[k] || 0) + 1; }); }); table.days.push(ids);
+      }
+      return table.days[day];
+    },
+    /* What is left of the current lesson: today's from the program, or a bonus one built from what was played longest ago. */
+    plan() {
+      const at = game.today(), parts = game.parts(), done = parts.map(s => s.ex), before = data.sessions.filter(s => !parts.includes(s));
+      const order = id => before.reduce((m, s, i) => s.ex === id ? i : m, -1), group = id => FOCUS.memory.includes(id) ? 1 : FOCUS.awareness.includes(id) ? 2 : 3;
+      const left = [...(at.done ? stats.pickLesson(14 + game.lessons(), data.settings.focus, order) : stats.lessonPlan(at.n))];
+      // A part may have been swapped for another exercise, so match by exercise, then by kind, then by place.
+      for (const id of done) { let i = left.indexOf(id); if (i < 0) i = left.findIndex(x => group(x) === group(id)); left.splice(Math.max(0, i), 1); }
+      if (night()) left.forEach((id, i) => { if (!QUIET.includes(id)) { const free = QUIET.filter(x => byId(x) && !left.includes(x) && !done.includes(x)).sort((x, y) => (group(x) !== group(id)) - (group(y) !== group(id)) || order(x) - order(y)); if (free.length) left[i] = free[0]; } });
+      return left.map(byId);
     },
     /* Walks day by day from the first training day. A missed day uses up a freeze if one is held. Today never breaks a streak. */
     run() {
@@ -200,7 +217,7 @@
   };
 
   /* ---------- XP, gems, quests and badges, all worked out from the record ---------- */
-  const LESSONS = 5, PARTS = 3, WEAR_PRICE = 40, CHEST_AFTER = 3, FREEZE = 50, MAX_FREEZES = 2;      // five lessons to a unit, a chest after the third
+  const LESSONS = 7, PARTS = 5, WEAR_PRICE = 40, CHEST_AFTER = 4, FREEZE = 50, MAX_FREEZES = 2;      // seven lessons to a week of the program, a chest after the fourth, five exercises to a lesson
   const PAY = { lesson: 5, quest: 10, chest: 20 };
   const QUESTS = [
     { id: 'one', name: 'Finish a lesson', goal: 1, of: d => d.lessons },
@@ -213,6 +230,16 @@
   const lessonXp = e => 10 + (e.combo >= 8 ? 5 : 0);                     // for finishing, and for a run of eight
   const game = {
     LESSONS, PARTS, WEAR, WEAR_PRICE, EVENINGS, CHEST_AFTER, FREEZE, MAX_FREEZES, DAILY, PAY, xpOf, lessonXp,
+    /* Where the program stands. It moves on by one lesson per day at most, and a missed day moves nothing. */
+    lessonDays: () => new Set(data.events.filter(e => e.kind === 'lesson').map(e => e.day)),
+    today() { const d = game.lessonDays(), done = d.has(dayKey()); return { n: d.size - (done ? 1 : 0), done, total: d.size }; },
+    /* The program's three stages: weeks 1 to 4, 5 to 9, and 10 on. Later stages aim harder and have more stretch rounds. */
+    stage: (n = game.today().n) => n < 28 ? 0 : n < 63 ? 1 : 2,
+    stretches: (n = game.today().n) => n < 7 || night() ? 0 : game.stage(n) + 1,
+    /* Check-ins: one at the start, then one for every 28 lesson days. */
+    checks: () => data.events.filter(e => e.kind === 'check'),
+    checkDue() { const c = game.checks(), days = [...game.lessonDays()].sort(); return !c.length || days.filter(k => k > c.at(-1).day).length >= 28; },
+    checkIn() { const c = game.checks(), days = [...game.lessonDays()]; return c.length ? Math.max(0, 28 - days.filter(k => k > c.at(-1).day).length) : 0; },
     lessons: () => data.events.filter(e => e.kind === 'lesson').length,
     chests: () => new Set(data.events.filter(e => e.kind === 'chest').map(e => e.id)),
     day(key = dayKey()) {
@@ -231,17 +258,17 @@
     },
     /* XP so far this week against the same days last week: the only rival is you. */
     race() { const w = stats.week(), sum = back => w.filter(d => !d.future).reduce((n, d) => n + game.day(addDays(d.key, -back)).xp, 0); return { now: sum(0), before: sum(7) }; },
-    openChest(unit) { if (game.lessons() >= unit * LESSONS + CHEST_AFTER && !game.chests().has('e-chest-' + unit)) store.log('chest', { id: 'e-chest-' + unit }); },
+    openChest(unit) { if (game.lessonDays().size >= unit * LESSONS + CHEST_AFTER && !game.chests().has('e-chest-' + unit)) store.log('chest', { id: 'e-chest-' + unit }); },
     owned: () => WEAR.filter(w => data.events.some(e => e.id === 'e-wear-' + w)),
     buyWear(w) { if (!WEAR.includes(w) || game.owned().includes(w) || game.gems() < WEAR_PRICE) return false; store.log('wear', { id: 'e-wear-' + w }); store.set({ wear: w }); return true; },
-    /* Exercises finished since the last whole lesson. A lesson left halfway picks up from here. */
-    parts() { const last = data.events.reduce((m, e) => e.kind === 'lesson' ? Math.max(m, e.at) : m, 0); return data.sessions.filter(s => s.lesson && s.at > last && byId(s.ex)).slice(-(PARTS - 1)); },
+    /* Exercises finished since the last whole lesson. A lesson left halfway picks up from here, but not a bonus lesson from an earlier day. */
+    parts() { const last = data.events.reduce((m, e) => e.kind === 'lesson' ? Math.max(m, e.at) : m, 0), days = game.lessonDays(), t = dayKey(); return data.sessions.filter(s => s.lesson && s.at > last && byId(s.ex) && (s.day === t || !days.has(s.day))).slice(-(PARTS - 1)); },
     /* Chests that were earned but never opened, oldest first. */
-    waiting() { const have = game.chests(), n = Math.floor((game.lessons() - CHEST_AFTER) / LESSONS) + 1; return Array.from({ length: Math.max(0, n) }, (_, u) => u).filter(u => !have.has('e-chest-' + u)); },
+    waiting() { const have = game.chests(), n = Math.floor((game.lessonDays().size - CHEST_AFTER) / LESSONS) + 1; return Array.from({ length: Math.max(0, n) }, (_, u) => u).filter(u => !have.has('e-chest-' + u)); },
     buyFreeze() { if (game.gems() < FREEZE || stats.run().held >= MAX_FREEZES) return false; store.log('freeze'); return true; },
     badges() {
       const r = stats.run(), combo = [...data.events, ...data.sessions].reduce((m, e) => Math.max(m, e.combo || 0), 0), top = list.reduce((m, e) => { const a = stats.of(e.id).map(s => s.level); return a.reduce((n, _, i) => Math.max(n, mean(a.slice(Math.max(0, i - 2), i + 1))), m); }, 0), tried = new Set(data.sessions.map(s => s.ex)).size;
-      return [['first', 'First steps', 'Finish a lesson', game.lessons(), 1], ['ten', 'Regular', 'Finish 10 lessons', game.lessons(), 10], ['fifty', 'Devoted', 'Finish 50 lessons', game.lessons(), 50],
+      return [['first', 'First steps', 'Finish a lesson', game.lessons(), 1], ['ten', 'Regular', 'Finish 10 lessons', game.lessons(), 10], ['m1', 'A month in', 'Do a lesson on 30 days', game.lessonDays().size, 30], ['m2', 'Two months in', 'Do a lesson on 60 days', game.lessonDays().size, 60], ['m3', 'Thirteen weeks', 'Do a lesson on 91 days', game.lessonDays().size, 91],
         ['s3', 'Three in a row', 'Reach a 3-day streak', r.best, 3], ['s7', 'Full week', 'Reach a 7-day streak', r.best, 7], ['s30', 'Full month', 'Reach a 30-day streak', r.best, 30],
         ['b5', 'Deep breath', 'Take 5 breathing breaks', data.events.filter(e => e.kind === 'breathe').length, 5], ['c10', 'On a roll', 'Get 10 right in a row', combo, 10], ['c20', 'Unshakable', 'Get 20 right in a row', combo, 20], ['all', 'All-rounder', `Try all ${list.length} exercises`, tried, list.length], ['l10', 'Sharp', 'Reach level 10 in an exercise', Math.floor(top), 10]]
         .map(([id, name, how, have, goal]) => ({ id, name, how, have: Math.min(have, goal), goal, done: have >= goal }));
@@ -375,37 +402,46 @@
   };
 
   /* ---------- a session: warm-up, then trials whose level follows the player ----------
-     Right answers raise the level a third of a step and wrong ones lower it a full step,
-     which settles near 75% correct (a fifth of a step in calm mode, near 83%). Until the first miss it climbs a full step, to find the level fast. */
-  const nextLevel = (level, ok, climbing) => clamp(ok ? level + (climbing ? 1 : calm() ? 1 / 5 : 1 / 3) : level - 1, 1, MAX);
-  /* `rounds` makes it a short part of a lesson instead of a full session. */
-  const run = (ex, stage, on, { rounds = 0 } = {}) => {
+     Wrong answers lower the level a full step. Right ones raise it by CLIMB, which grows with each stage of the program:
+     a fifth of a step settles near 83% correct, a quarter near 80%, a third near 75%, 0.4 near 71% and a half near 67%. Until the first miss it climbs a full step, to find the level fast. */
+  const CLIMB = { calm: [1 / 5, 1 / 4, 1 / 3], full: [1 / 3, 0.4, 0.5] };
+  const nextLevel = (level, ok, climbing) => clamp(ok ? level + (climbing ? 1 : CLIMB[calm() ? 'calm' : 'full'][game.stage()]) : level - 1, 1, MAX);
+  /* `ms` makes it a part of a lesson: it stops after the round in which that much playing time has passed, however fast the player is. */
+  const run = (ex, stage, on, { ms = 0 } = {}) => {
     let ctl = null, paused = false, ended = false, wake = null;
     const first = !stats.of(ex.id).length, practice = first ? 2 : 0;
-    const total = rounds || Math.max(6, Math.round(ex.trials * LENGTH[data.settings.length]));
+    const total = ms ? Infinity : Math.max(6, Math.round(ex.trials * LENGTH[data.settings.length])), least = 3; let spent = 0;
     const memo = {};                                             // an exercise may keep things between trials here
     const once = async (level, isPractice, index) => {
       for (;;) {
+        let t0;
         if (ended) throw stopped();
         if (paused) await new Promise(r => wake = r);
         if (ended) throw stopped();
-        ctl = new AbortController(); stage.replaceChildren(); stage.className = 'stage ex-' + ex.id; stage.removeAttribute('style');
+        t0 = performance.now(); ctl = new AbortController(); stage.replaceChildren(); stage.className = 'stage ex-' + ex.id; stage.removeAttribute('style');
         try { const ctx = makeCtx(stage, Math.round(level), ctl.signal, isPractice); ctx.memo = memo; ctx.index = index; const r = await ex.trial(ctx); ctx.live(); await on.feedback(!!r.correct, ctx); return r; }
         catch (e) { if (e.name !== 'AbortError') throw e; }      // paused: play a fresh trial on resume
-        finally { ctl.abort(); }
+        finally { ctl.abort(); spent += (performance.now() - t0) / scale; }
       }
     };
     const go = async () => {
       for (let i = 0; i < practice; i++) { on.progress({ practice: true, i, total: practice, level: 1 }); await once(1, true, i); }
       let level = stats.startLevel(ex.id), climbing = first || !!stats.of(ex.id).at(-1).climb, best = 1; const levels = [], times = []; let right = 0;
-      for (let i = 0; i < total; i++) {
-        on.progress({ practice: false, i, total, level: Math.round(level) });
-        const r = await once(level, false, i);
+      /* Stretch rounds, in lessons only: two levels up. Clearing one lifts the level by one. A miss costs nothing, and neither counts in the scores. */
+      const reach = ms && !first ? game.stretches() : 0; let tried = 0, extra = 0;
+      for (let i = 0; ms ? i < least || spent < ms : i < total; i++) {
+        if (tried < reach && i >= 2 && spent / ms > (tried + 1) / (reach + 1)) {
+          tried++; const up = Math.min(MAX, Math.round(level) + 2);
+          on.progress({ practice: false, stretch: true, share: Math.min(0.95, spent / ms), level: up });
+          if ((await once(up, false, i + extra++)).correct) { best = Math.max(best, up); level = Math.min(MAX, level + 1); }
+        }
+        on.progress({ practice: false, share: ms ? Math.min(0.95, spent / ms) : i / total, level: Math.round(level) });
+        const r = await once(level, false, i + extra);
         levels.push(level); if (r.correct) { right++; best = Math.max(best, Math.round(level)); if (r.ms) times.push(r.ms); } else climbing = false;
         level = nextLevel(level, r.correct, climbing);
       }
       const at = Date.now();
-      return { id: `s-${at}-${Math.random().toString(36).slice(2, 8)}`, ex: ex.id, at, day: dayKey(at), level: +mean(levels.slice(Math.floor(total / 2))).toFixed(2), best, acc: right / total, trials: total, ms: Math.round(median(times)), next: +level.toFixed(2), climb: climbing, lesson: !!rounds };
+      return { id: `s-${at}-${Math.random().toString(36).slice(2, 8)}`, ex: ex.id, at, day: dayKey(at), level: +mean(levels.slice(Math.floor(levels.length / 2))).toFixed(2), best, acc: right / levels.length, trials: levels.length, ms: Math.round(median(times)), next: +level.toFixed(2), climb: climbing, lesson: !!ms };
     };
     return {
       done: go(),
@@ -415,9 +451,10 @@
     };
   };
 
-  /* Rounds of an exercise in a lesson: about half a minute's worth. */
-  const lessonRounds = ex => Math.max(3, Math.round(ex.trials / 4 * LENGTH[data.settings.length]));
+  /* Playing time of one exercise in a lesson. Five of these, with the screens between them, make 5 to 10 minutes. */
+  const LESSON_MS = { short: 58000, standard: 80000, long: 94000 };
+  const lessonMs = () => LESSON_MS[data.settings.length];
 
-  const Brain = window.Brain = { fx, buzz, game, night, calm, FOCUS, lessonRounds, SKILLS, MAX, exercises: list, byId, register, store, stats, audio, run, connect, testing, nextLevel, dayKey, addDays,
+  const Brain = window.Brain = { makeCtx, fx, buzz, game, night, calm, FOCUS, lessonMs, SKILLS, MAX, exercises: list, byId, register, store, stats, audio, run, connect, testing, nextLevel, dayKey, addDays,
     util: { esc, clamp, lerp, geo, rand, int, pick, shuffle, sample, mean, median } };
 })();
