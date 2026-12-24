@@ -69,7 +69,7 @@
       const late = new Date().getHours() < 6;
       return `<section class="dusk"><div>${mascot('sleepy')}<h1>${late ? 'Still awake?' : 'Winding down'}</h1>
         <p>${late ? 'If sleep is not coming, it is fine to put this down and do something quiet in dim light until you feel sleepy.' : G.today().done ? 'Today’s lesson is done. Nothing here needs doing tonight.' : 'Today’s lesson can wait. The program never skips ahead without you.'}</p>
-        <button type="button" class="go" data-breathe="5">${sym('wind')}Breathe for 5 minutes</button><button type="button" data-one>One quiet exercise</button><button type="button" class="plain" id="awake">${G.today().done ? 'Show my path' : 'Show today’s lesson anyway'}</button></div></section>`;
+        <button type="button" class="go" data-breathe="5">${sym('wind')}Breathe for 5 minutes</button><button type="button" data-well>What went well today</button><button type="button" data-one>One quiet exercise</button><button type="button" class="plain" id="awake">${G.today().done ? 'Show my path' : 'Show today’s lesson anyway'}</button></div></section>`;
     },
     path() {
       const at = G.today(), d = P.day(at.n), done = at.total, unit = d.week, easy = calm(), run = stats.run(), day = G.day(), goal = store.settings.daily, race = G.race(), gems = G.gems(), part = G.parts().length, next = part ? stats.plan()[0] : null, full = run.held >= G.MAX_FREEZES, owed = G.waiting().filter(u => u < unit), shown = stats.days().size;
@@ -79,7 +79,7 @@
           ${easy ? '' : `<section><h2>You against last week</h2>${race.before || race.now ? `<div class="race">${[['This week', race.now], ['Last week', race.before]].map(([n, v], i) => `<div><span>${n}</span><i><b class="${i ? 'then' : ''}" style="width:${v / Math.max(race.now, race.before, 1) * 100}%"></b></i><em>${v} XP</em></div>`).join('')}</div><p>${!race.before ? 'This week sets the mark to beat.' : race.now > race.before ? 'You are ahead of the same days last week.' : `${race.before - race.now + 1} XP to pull ahead of the same days last week.`}</p>` : '<p>Your XP this week will race your XP from last week.</p>'}</section>`}`;
       return `<div class="learn"><ul class="stats" aria-label="Your totals"><li>${easy ? sym('star') : sym('flame', run.n ? '' : 'off')}<b>${easy ? shown : run.n}</b><span>${easy ? (shown === 1 ? 'day trained' : 'days trained') : 'day streak'}</span></li><li>${sym('gem')}<b>${gems}</b><span>gems</span></li><li>${sym('bolt')}<b>${G.xp()}</b><span>total XP</span></li></ul><section class="road">
           <div class="unit"><div><p>Week ${unit + 1}, day ${d.dow + 1}: ${unitName(unit)}</p><h1>${at.done ? 'Today is done' : part ? 'Pick up where you left off' : d.title}</h1><p>${at.done ? `Tomorrow: ${P.day(at.n + 1).title}.` : part ? `${d.title}: ${part} of ${G.PARTS} done. Next: ${esc(next.name)}` : about()}</p></div>
-            <button type="button" class="go" data-lesson>${part ? 'Continue' : at.done ? 'Bonus lesson' : 'Start'}</button>${at.done ? `<p class="tip"><b>Try it today</b>${d.tip}</p>` : ''}<div class="small"><button type="button" data-one>Just one</button><button type="button" data-breathe>${sym('wind')}Breathe</button></div></div>
+            <button type="button" class="go" data-lesson>${part ? 'Continue' : at.done ? 'Bonus lesson' : 'Start'}</button>${at.done ? `<p class="tip"><b>Try it today</b>${d.tip}</p>` : ''}<div class="small"><button type="button" data-one>Just one</button><button type="button" data-calm>${sym('wind')}Calm break</button></div></div>
           ${owed.length ? `<button type="button" class="owed" data-chest="${owed[0]}">${sym('chest')}Open your chest from week ${owed[0] + 1}</button>` : ''}
           ${G.checkDue() ? `<button type="button" class="owed plain-card" data-check>${sym('eye')}<span>${G.checks().length ? 'Time for a check-in' : 'See where you are starting'}<small>A 5-minute check-in, whenever suits you</small></span></button>` : ''}
           ${path(unit, done, part, at.done)}
@@ -139,6 +139,7 @@
         <p>Each exercise has ${MAX} levels. Answer well and it gets harder. Miss, and it eases off. It settles where you get about ${(o.calm ? ['five in six', 'four in five', 'three in four'] : ['three in four', 'seven in ten', 'two in three'])[G.stage()]} right, so misses are part of it. That target gets harder in week 5 and again in week 10. Stretch rounds, from week 2, are two levels above yours: clearing one moves you up, and a miss costs nothing. Your level is the average difficulty over the second half of an exercise, and it compares you with yourself only.</p>
         <h2>What to expect</h2><p>Practice reliably makes people better at the tasks they practice. Whether that carries over to everyday life is debated among researchers, and it varies by exercise. In reviews of trials with older adults, programs that train several skills carried over better than single-skill ones, by a small amount on average. Speed training gave some of the clearer everyday gains.</p><p>So Sixfold trains several skills, adapts to you, ends each lesson with something to use in real life, and has check-ins that measure you on tests you do not train. It cannot promise a result. The check-ins are there so you can see for yourself.</p><p>Sleep, regular movement, time with people and treating hearing or health problems matter for your brain too. An app does not replace them.</p>
         <p>In trials, slow breathing lowered stress and anxiety by a small to moderate amount on average. People who did it before bed reported better sleep, though measurements of their sleep were less clear.</p>
+        <p>“Talk back to a thought” and “What went well” practice two habits from cognitive therapy and gratitude research. Dr. Daniel Amen teaches versions of both, and calls automatic negative thoughts “ANTs”. He is not involved with Sixfold. In one trial, short app exercises like these eased anxiety right afterward. They are not brain training, so they do not count toward your levels.</p>
         <p>Sixfold is for practice and fun. It is not a medical device and cannot diagnose or treat anything. If worry, sleep, attention or memory keep getting in your way, talk to a doctor. The brain drawing is a picture, not a map of where skills live.</p></div></div></section>`;
     },
   };
@@ -297,6 +298,39 @@
     show(`<div class="card party result">${mascot('happy', 'huge')}<h1 id="ptitle">${first ? 'Check-in saved' : 'That is your starting point'}</h1><ul class="gains">${CK.MEASURES.map(m => `<li><b>${m.name}</b><span>${first ? `${first[m.id]}, now ` : ''}${r[m.id]}</span></li>`).join('')}</ul><p>${first ? 'First check-in next to today. One check-in can swing by chance, so look for changes that last.' : 'Not a grade. It is only here to compare with yourself in four weeks.'} You will find it under Progress.</p>${ok ? '' : unsaved}<button type="button" class="go" data-close>Done</button></div>`); lock(); $('.go', player).focus();
   };
 
+  /* Calm breaks: a menu, answering a harsh thought, and three things that went well. */
+  const calmMenu = () => {
+    openPlayer(); tour++;
+    show(`<div class="card party"><button type="button" class="x" data-close aria-label="Close">×</button>${mascot('sleepy', 'huge')}<h1 id="ptitle">Take a calm break</h1><div class="menu"><button type="button" data-breathe>${sym('wind')}<span>Breathe<small>Slow breaths, 1 to 5 minutes</small></span></button><button type="button" data-talk>${sym('eye')}<span>Talk back to a thought<small>Find a fairer answer, 2 minutes</small></span></button><button type="button" data-well>${sym('star')}<span>What went well<small>Three good things, 2 minutes</small></span></button></div></div>`); lock(); $('.menu button', player).focus();
+  };
+  const breakDone = async (mine, before, title, text) => {
+    store.log('mind'); fx('done'); show(`<div class="card party">${mascot('happy', 'huge')}<h1 id="ptitle">${title}</h1><p>${text}</p><button type="button" class="go" id="on">Done</button></div>`);
+    await tap('#on'); if (tour !== mine) return; if (!night()) await rewards(before); if (tour === mine) close();
+  };
+  const top = '<button type="button" class="x" data-close aria-label="Close">×</button>';
+  const talk = async () => {
+    openPlayer(); const mine = ++tour, before = snapshot();
+    for (const [i, t] of Brain.mind.three(G.thoughts()).entries()) {
+      show(`<div class="card talk">${top}<p class="tag">${i + 1} of 3</p><h1 id="ptitle">Someone thinks: “${t.thought}”</h1><p>Which answer is both kind and true?</p><div class="choices" style="--cols:1">${t.replies.map(x => `<button type="button" class="choice">${x}</button>`).join('')}</div><p class="why" role="status"></p><button type="button" class="go" id="on" hidden>Next</button></div>`); lock();
+      const fair = $$('.choice', player).find(b => b.textContent === t.fair);
+      await new Promise(done => $$('.choice', player).forEach(b => b.onclick = () => {
+        if (locked) return; $$('.choice', player).forEach(x => x.disabled = true); fair.classList.add('right'); if (b === fair) fx('right');
+        $('.why', player).textContent = (b === fair ? 'Yes. ' : 'The marked one is fairer. ') + t.why; $('#on').hidden = false; done();
+      })); if (tour !== mine) return;
+      await tap('#on'); if (tour !== mine) return;
+    }
+    show(`<div class="card talk">${top}<h1 id="ptitle">Got one of your own?</h1><p>Only if you want to. What you type is not saved.</p><label for="mine">The thought</label><textarea id="mine" rows="2"></textarea><p>Is it a fact, or a guess?</p><label for="reply">What would you tell a friend who thought this?</label><textarea id="reply" rows="2"></textarea><button type="button" class="go" id="on">Finish</button></div>`);
+    await tap('#on'); if (tour === mine) breakDone(mine, before, 'Nicely done', 'A thought can feel true and still be a guess. You can always answer it.');
+  };
+  const well = async () => {
+    openPlayer(); const mine = ++tour, before = snapshot();
+    for (const [i, ask] of Brain.mind.WELL.entries()) {
+      show(`<div class="card talk">${top}<p class="tag">${i + 1} of 3</p><h1 id="ptitle">${ask}</h1><p>Picture it for a moment. What helped it happen?</p><label for="mine">Write it down if you like. It is not saved.</label><textarea id="mine" rows="2"></textarea><button type="button" class="go" id="on">Got one</button></div>`);
+      await tap('#on'); if (tour !== mine) return;
+    }
+    breakDone(mine, before, 'Three good things', night() ? 'Let one of them be the last thing you think about tonight.' : 'Keep one in mind and tell someone about it today.');
+  };
+
   /* Slow breathing: in for four seconds, out for six, which is six breaths a minute. */
   const breathe = async (minutes = 0) => {
     openPlayer(); const mine = ++tour, still = () => tour === mine, before = snapshot();
@@ -336,11 +370,14 @@
 
   /* ---------- events ---------- */
   document.addEventListener('click', e => {
-    const t = e.target.closest('[data-play],[data-lesson],[data-one],[data-breathe],[data-wear],[data-check],[data-chest],[data-close],[data-skill],#awake,#freeze,#copy,#restore,#reset'); if (!t) return;
+    const t = e.target.closest('[data-play],[data-lesson],[data-one],[data-calm],[data-talk],[data-well],[data-breathe],[data-wear],[data-check],[data-chest],[data-close],[data-skill],#awake,#freeze,#copy,#restore,#reset'); if (!t) return;
     const note = m => $('#note').textContent = m;
     if (t.dataset.play) solo(byId(t.dataset.play));
     else if ('lesson' in t.dataset) lesson();
     else if ('one' in t.dataset) lesson(true);
+    else if ('calm' in t.dataset) calmMenu();
+    else if ('talk' in t.dataset) { if (!locked) talk(); }
+    else if ('well' in t.dataset) { if (!locked) well(); }
     else if ('breathe' in t.dataset) { if (!locked) breathe(+t.dataset.breathe); }
     else if (t.dataset.wear) { const w = t.dataset.wear; if (!G.owned().includes(w)) { if (G.buyWear(w)) fx('reward'); } else store.set({ wear: store.settings.wear === w ? '' : w }); $(`[data-wear=${w}]`)?.focus(); }
     else if ('check' in t.dataset) checkin();

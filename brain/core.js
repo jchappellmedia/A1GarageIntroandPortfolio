@@ -62,7 +62,7 @@
   /* Everything else that happened: a finished lesson, an opened chest, a bought streak freeze.
      XP, gems, streaks and quests are all worked out from these and the sessions, so two devices merge cleanly. */
   const cleanEvent = e => {
-    if (!e || typeof e.id !== 'string' || !/^e-[\w-]{1,60}$/.test(e.id) || !['lesson', 'chest', 'freeze', 'breathe', 'wear', 'check'].includes(e.kind) || !num(e.at)) return null;
+    if (!e || typeof e.id !== 'string' || !/^e-[\w-]{1,60}$/.test(e.id) || !['lesson', 'chest', 'freeze', 'breathe', 'mind', 'wear', 'check'].includes(e.kind) || !num(e.at)) return null;
     if (e.kind === 'check' && !['words', 'speed', 'span', 'slips'].every(k => num(e[k]))) return null;
     return { id: e.id, kind: e.kind, at: e.at, day: /^\d{4}-\d\d-\d\d$/.test(e.day) ? e.day : dayKey(e.at), ...(e.kind === 'lesson' && { combo: num(e.combo) ? clamp(Math.round(e.combo), 0, 999) : 0 }),
       ...(e.kind === 'check' && { words: clamp(Math.round(e.words), 0, 12), speed: clamp(Math.round(e.speed), 0, 200), span: clamp(Math.round(e.span), 0, 16), slips: clamp(Math.round(e.slips), 0, 24) }) };
@@ -171,7 +171,7 @@
     of: id => data.sessions.filter(s => s.ex === id),
     level(id) { const a = stats.of(id).slice(-3); return a.length ? mean(a.map(s => s.level)) : null; },
     skill(id) { const a = list.filter(e => e.skill === id).map(e => stats.level(e.id)).filter(v => v !== null); return a.length ? mean(a) : null; },
-    days: () => new Set([...data.sessions, ...data.events.filter(e => e.kind === 'breathe')].map(s => s.day)),      // a breathing break counts as showing up
+    days: () => new Set([...data.sessions, ...data.events.filter(isBreak)].map(s => s.day)),      // a calm break counts as showing up
     streak: () => stats.run().n,
     week() { const t = dayKey(), wd = (new Date().getDay() + 6) % 7, d = stats.days(), ice = stats.run().frozen; return Array.from({ length: 7 }, (_, i) => { const key = addDays(t, i - wd); return { key, done: d.has(key), ice: ice.has(key), today: key === t, future: key > t }; }); },
     startLevel(id) { const l = stats.of(id).at(-1); return !l ? 1 : l.next ?? clamp(Math.floor(l.level) - 1, 1, MAX); },
@@ -223,7 +223,7 @@
     { id: 'one', name: 'Finish a lesson', goal: 1, of: d => d.lessons },
     { id: 'xp', name: 'Earn 30 XP', goal: 30, of: d => d.xp },
     { id: 'skills', name: 'Train 3 different skills', goal: 3, of: d => d.skills },
-    { id: 'breathe', name: 'Take a breathing break', goal: 1, of: d => d.breaths },
+    { id: 'breathe', name: 'Take a calm break', goal: 1, of: d => d.breaths },
     { id: 'aware', name: 'Play an awareness exercise', goal: 1, of: d => d.aware },
   ];
   const xpOf = s => Math.round((s.lesson ? 10 : 20) * s.acc);            // up to 10 XP in a lesson, 20 for a full solo session
@@ -238,13 +238,14 @@
     stretches: (n = game.today().n) => n < 7 || night() ? 0 : game.stage(n) + 1,
     /* Check-ins: one at the start, then one for every 28 lesson days. */
     checks: () => data.events.filter(e => e.kind === 'check'),
+    thoughts: () => data.events.filter(e => e.kind === 'mind').length,
     checkDue() { const c = game.checks(), days = [...game.lessonDays()].sort(); return !c.length || days.filter(k => k > c.at(-1).day).length >= 28; },
     checkIn() { const c = game.checks(), days = [...game.lessonDays()]; return c.length ? Math.max(0, 28 - days.filter(k => k > c.at(-1).day).length) : 0; },
     lessons: () => data.events.filter(e => e.kind === 'lesson').length,
     chests: () => new Set(data.events.filter(e => e.kind === 'chest').map(e => e.id)),
     day(key = dayKey()) {
       const s = data.sessions.filter(x => x.day === key), l = data.events.filter(e => e.kind === 'lesson' && e.day === key);
-      return { lessons: l.length, xp: s.reduce((n, x) => n + xpOf(x), 0) + l.reduce((n, e) => n + lessonXp(e), 0), skills: new Set(s.map(x => byId(x.ex)?.skill)).size, combo: l.reduce((m, e) => Math.max(m, e.combo), 0), aware: s.filter(x => FOCUS.awareness.includes(x.ex)).length, breaths: data.events.filter(e => e.kind === 'breathe' && e.day === key).length };
+      return { lessons: l.length, xp: s.reduce((n, x) => n + xpOf(x), 0) + l.reduce((n, e) => n + lessonXp(e), 0), skills: new Set(s.map(x => byId(x.ex)?.skill)).size, combo: l.reduce((m, e) => Math.max(m, e.combo), 0), aware: s.filter(x => FOCUS.awareness.includes(x.ex)).length, breaths: data.events.filter(e => isBreak(e) && e.day === key).length };
     },
     quests(key = dayKey()) {
       const n = Math.floor(Date.parse(key + 'T12:00:00Z') / 864e5), d = game.day(key);
@@ -270,7 +271,7 @@
       const r = stats.run(), combo = [...data.events, ...data.sessions].reduce((m, e) => Math.max(m, e.combo || 0), 0), top = list.reduce((m, e) => { const a = stats.of(e.id).map(s => s.level); return a.reduce((n, _, i) => Math.max(n, mean(a.slice(Math.max(0, i - 2), i + 1))), m); }, 0), tried = new Set(data.sessions.map(s => s.ex)).size;
       return [['first', 'First steps', 'Finish a lesson', game.lessons(), 1], ['ten', 'Regular', 'Finish 10 lessons', game.lessons(), 10], ['m1', 'A month in', 'Do a lesson on 30 days', game.lessonDays().size, 30], ['m2', 'Two months in', 'Do a lesson on 60 days', game.lessonDays().size, 60], ['m3', 'Thirteen weeks', 'Do a lesson on 91 days', game.lessonDays().size, 91],
         ['s3', 'Three in a row', 'Reach a 3-day streak', r.best, 3], ['s7', 'Full week', 'Reach a 7-day streak', r.best, 7], ['s30', 'Full month', 'Reach a 30-day streak', r.best, 30],
-        ['b5', 'Deep breath', 'Take 5 breathing breaks', data.events.filter(e => e.kind === 'breathe').length, 5], ['c10', 'On a roll', 'Get 10 right in a row', combo, 10], ['c20', 'Unshakable', 'Get 20 right in a row', combo, 20], ['all', 'All-rounder', `Try all ${list.length} exercises`, tried, list.length], ['l10', 'Sharp', 'Reach level 10 in an exercise', Math.floor(top), 10]]
+        ['b5', 'Deep breath', 'Take 5 calm breaks', data.events.filter(isBreak).length, 5], ['c10', 'On a roll', 'Get 10 right in a row', combo, 10], ['c20', 'Unshakable', 'Get 20 right in a row', combo, 20], ['all', 'All-rounder', `Try all ${list.length} exercises`, tried, list.length], ['l10', 'Sharp', 'Reach level 10 in an exercise', Math.floor(top), 10]]
         .map(([id, name, how, have, goal]) => ({ id, name, how, have: Math.min(have, goal), goal, done: have >= goal }));
     },
   };
@@ -404,6 +405,7 @@
   /* ---------- a session: warm-up, then trials whose level follows the player ----------
      Wrong answers lower the level a full step. Right ones raise it by CLIMB, which grows with each stage of the program:
      a fifth of a step settles near 83% correct, a quarter near 80%, a third near 75%, 0.4 near 71% and a half near 67%. Until the first miss it climbs a full step, to find the level fast. */
+  const isBreak = e => e.kind === 'breathe' || e.kind === 'mind';
   const CLIMB = { calm: [1 / 5, 1 / 4, 1 / 3], full: [1 / 3, 0.4, 0.5] };
   const nextLevel = (level, ok, climbing) => clamp(ok ? level + (climbing ? 1 : CLIMB[calm() ? 'calm' : 'full'][game.stage()]) : level - 1, 1, MAX);
   /* `ms` makes it a part of a lesson: it stops after the round in which that much playing time has passed, however fast the player is. */

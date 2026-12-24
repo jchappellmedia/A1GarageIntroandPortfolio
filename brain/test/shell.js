@@ -103,6 +103,16 @@ const tests = {
       return out; });
     assert.deepEqual(r, [[0, 0, 0.33], [7, 1, 0.33], [28, 2, 0.4], [63, 3, 0.5]]);
   },
+  async 'calm breaks count, and typed words are never stored'(ctx) {
+    const p = await ctx.newPage({ viewport: { width: 360, height: 640 } }); await p.goto(url + '?test');
+    assert(await p.evaluate(() => Brain.mind.THOUGHTS.every(t => t.length === 5 && new Set(t).size === 5)));
+    await p.click('[data-calm]'); await p.waitForTimeout(450); await p.click('[data-talk]');
+    for (let i = 0; i < 3; i++) { await p.waitForTimeout(450); assert.match(await p.textContent('.tag'), new RegExp(i + 1 + ' of 3')); await p.click('.choice'); assert.equal(await p.locator('.choice.right').count(), 1); await p.waitForTimeout(450); await p.click('#on'); }
+    await p.fill('#mine', 'zebra-secret'); await p.waitForTimeout(450); await p.click('#on'); await p.waitForSelector('text=Nicely done');
+    assert.equal(await p.evaluate(() => Brain.game.day().breaths), 1); assert(!(await p.evaluate(() => JSON.stringify(localStorage))).includes('zebra-secret'));
+    await p.reload(); await p.click('[data-calm]'); await p.waitForTimeout(450); await p.click('[data-well]'); for (let i = 0; i < 3; i++) { await p.waitForTimeout(450); await p.fill('#mine', 'zebra-secret'); await p.click('#on'); }
+    await p.waitForSelector('text=Three good things'); assert.equal(await p.evaluate(() => Brain.game.day().breaths), 2); assert(!(await p.evaluate(() => JSON.stringify(localStorage))).includes('zebra-secret'));
+  },
   async 'sounds and vibration follow the settings'(ctx) {
     const p = await ctx.newPage(); await p.addInitScript(() => { window.__v = []; Object.defineProperty(navigator, 'vibrate', { value: x => { __v.push(x); return true; } }); }); await p.goto(url);
     const r = await p.evaluate(() => { const out = {}, go = n => { __v.length = 0; Brain.fx(n, 3); return __v.length; }; let bells = 0; Brain.audio.bell = () => bells++; const snd = n => { bells = 0; go(n); return bells; };
