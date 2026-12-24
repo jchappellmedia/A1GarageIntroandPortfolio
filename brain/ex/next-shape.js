@@ -96,7 +96,7 @@
   Brain.register({
     id: 'next-shape', name: 'Missing piece', skill: 'intelligence',
     blurb: 'Work out how a grid of pictures fits together, then choose the piece that is missing.',
-    how: ['Look along each row of the grid. The pictures follow one or more rules.', 'Watch the shapes, their filling, and any dots, lines or ball.', 'Choose the piece that completes the grid. There is no time limit.'],
+    how: ['Look along each row. The pictures follow a rule.', 'Pick the piece that fits the gap.'],
     keys: 'Number keys',
     icon: '<rect x="6" y="6" width="36" height="36" rx="5"/><path d="M18 6v36M30 6v36M6 18h36M6 30h36" opacity=".5"/><path d="M36 33.5v5M33.5 36h5"/>',
     trials: 8,

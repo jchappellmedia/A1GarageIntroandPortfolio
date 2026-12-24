@@ -28,7 +28,7 @@
   Brain.register({
     id: 'sound-sweep', name: 'Rise and fall', skill: 'speed', audio: true,
     blurb: 'Hear two quick sounds and tell whether each one goes up or down.',
-    how: ['You will hear two short sounds, one after the other.', 'Each one glides up in pitch (rise) or down in pitch (fall).', 'Choose the pair you heard, in order.'],
+    how: ['You hear two short sounds.', 'Did each one go up or down? Pick the pair.'],
     keys: '1 to 4',
     icon: '<path d="M6 34C13 33 18 24 21 13M14 16l7-4 4 7"/><path d="M28 13c1 11 6 20 14 21M43 26l-1 8-8 1"/>',
     trials: 20,

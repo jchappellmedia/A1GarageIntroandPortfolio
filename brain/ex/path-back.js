@@ -35,7 +35,7 @@
   Brain.register({
     id: 'path-back', name: 'Path back', skill: 'memory',
     blurb: 'Watch a frog cross the pond, then tap the same stones in order.',
-    how: ['Watch the frog hop from stone to stone.', 'When it has gone, tap the same stones in the same order.', 'On later levels some rounds run backwards: start from the last stone. You are told before the frog sets off.'],
+    how: ['Watch the frog hop.', 'Tap the same stones in the same order.'],
     keys: 'Arrow keys or Tab to move between stones, Enter to choose',
     icon: '<ellipse cx="12" cy="37" rx="8" ry="5"/><ellipse cx="36" cy="28" rx="8" ry="5"/><ellipse cx="14" cy="13" rx="8" ry="5"/><path d="M17 29q4-9 11-6M29 20q-1-7-6-8" stroke-dasharray="1 6"/>',
     trials: 12,

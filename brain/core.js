@@ -75,6 +75,7 @@
     for (const k of ['calm', 'focus', 'haptics']) if (s && typeof s[k] === 'boolean') o[k] = s[k];
     if (s && EVENINGS.includes(s.evening)) o.evening = s.evening;
     if (s && WEAR.includes(s.wear)) o.wear = s.wear;
+    if (s && num(s.setAt)) o.setAt = Math.min(s.setAt, Date.now());
     // Clocks can be wrong: a reset from the future would swallow everything played after it.
     if (s && num(s.resetAt)) { o.resetAt = Math.min(s.resetAt, Date.now()); o.resetSet = num(s.resetSet) ? Math.min(s.resetSet, Date.now()) : o.resetAt; }
     return o;
@@ -108,8 +109,10 @@
 
   let queue = Promise.resolve();
   const push = (id, value) => { if (remote) queue = queue.then(() => remote.doc(id).set(value)).catch(() => { where = 'browser'; listeners.forEach(f => f()); }); };
+  let reading = false, readAt = 0;
   const connect = async () => {
-    if (!window.claude || !window.claude.use) return;
+    if (!window.claude || !window.claude.use || reading) return;
+    reading = true;
     try {
       const [db, user] = await Promise.all([window.claude.use('db'), window.claude.use('user')]);
       const id = db && user && await user.id();
@@ -121,9 +124,9 @@
       data.owner = id;
       const have = new Set(); let saved = null;
       snap.docs.forEach(d => { if (d.id === 'prefs') saved = cleanSettings(d.data()); else { have.add(d.id); (d.id.startsWith('e-') ? data.events : data.sessions).push(d.data()); } });
-      // The account's settings win, but the latest erase or restore wins wherever it was made.
-      const mine = data.settings, ahead = !saved || mine.resetSet > saved.resetSet;
-      if (saved) data.settings = ahead ? { ...saved, resetAt: mine.resetAt, resetSet: mine.resetSet } : saved;
+      // The settings changed last win, and so does the latest erase or restore, wherever each was made.
+      const mine = data.settings, newer = !saved || (mine.setAt || 0) > (saved.setAt || 0), erased = !saved || mine.resetSet > saved.resetSet, ahead = newer || erased, from = erased ? mine : saved;
+      if (saved) data.settings = { ...(newer ? mine : saved), resetAt: from.resetAt, resetSet: from.resetSet };
       tidy();
       remote = { doc: k => db.doc('data/users/' + id + '/' + k) };
       where = 'account'; if (ahead) push('prefs', data.settings);
@@ -131,9 +134,11 @@
       all.filter(s => !have.has(s.id)).forEach(s => push(s.id, s));
       const keep = new Set(all.map(s => s.id));
       have.forEach(k => { if (!keep.has(k)) queue = queue.then(() => remote.doc(k).delete()).catch(() => {}); });
-      changed();
-    } catch { /* stay local */ }
+      readAt = Date.now(); changed();
+    } catch { /* stay local */ } finally { reading = false; }
   };
+  /* Another device may have played while this page sat open. */
+  const refresh = () => { if (remote && Date.now() - readAt > 20000) connect(); };
 
   const store = {
     get settings() { return data.settings; },
@@ -141,7 +146,7 @@
     get events() { return data.events; },
     get where() { return where; },
     onChange: f => listeners.add(f),
-    set(patch) { data.settings = cleanSettings({ ...data.settings, ...patch }); changed(); push('prefs', data.settings); },
+    set(patch) { data.settings = cleanSettings({ ...data.settings, ...patch, setAt: Date.now() }); changed(); push('prefs', data.settings); },
     add(s) { data.sessions.push(s); const ok = changed(); push(s.id, s); return ok || !!remote; },
     log(kind, more = {}) { const at = Date.now(), e = { id: `e-${kind}-${at}-${Math.random().toString(36).slice(2, 7)}`, kind, at, day: dayKey(at), ...more }; data.events.push(e); const ok = changed(); push(e.id, e); return ok || !!remote; },
     reset() {
@@ -199,10 +204,20 @@
       const order = id => before.reduce((m, s, i) => s.ex === id ? i : m, -1), group = id => FOCUS.memory.includes(id) ? 1 : FOCUS.awareness.includes(id) ? 2 : 3;
       const left = [...(at.done ? stats.pickLesson(14 + game.lessons(), data.settings.focus, order) : stats.lessonPlan(at.n))];
       // A part may have been swapped for another exercise, so match by exercise, then by kind, then by place.
-      for (const id of done) { let i = left.indexOf(id); if (i < 0) i = left.findIndex(x => group(x) === group(id)); left.splice(Math.max(0, i), 1); }
+      for (const id of done) { let i = left.indexOf(id); if (i < 0) i = left.findIndex(x => group(x) === group(id) && byId(x).audio); if (i < 0) i = left.findIndex(x => group(x) === group(id)); left.splice(Math.max(0, i), 1); }
       if (night()) left.forEach((id, i) => { if (!QUIET.includes(id)) { const free = QUIET.filter(x => byId(x) && !left.includes(x) && !done.includes(x)).sort((x, y) => (group(x) !== group(id)) - (group(y) !== group(id)) || order(x) - order(y)); if (free.length) left[i] = free[0]; } });
       return left.map(byId);
     },
+    /* A silent exercise to play in place of one that needs sound: the same kind, and not already in this lesson. */
+    instead(ex, used) {
+      const kind = id => FOCUS.memory.includes(id) ? 1 : FOCUS.awareness.includes(id) ? 2 : 3, free = list.filter(e => !e.audio && !used.includes(e.id));
+      return free.find(e => kind(e.id) === kind(ex.id)) || free[0];
+    },
+    /* How far an exercise has moved since the player settled in: the last three sessions against the third to fifth.
+       The first two are left out because the level is still climbing up from 1. */
+    gain(id) { const a = stats.of(id).map(s => s.level); return a.length < 8 ? null : mean(a.slice(-3)) - mean(a.slice(2, 5)); },
+    /* The average over exercises, not the best one: picking the best of many would show a gain by luck alone. */
+    gains() { const g = list.map(e => stats.gain(e.id)).filter(v => v !== null); return { n: g.length, by: g.length ? mean(g) : 0 }; },
     /* Walks day by day from the first training day. A missed day uses up a freeze if one is held. Today never breaks a streak. */
     run() {
       const d = stats.days(), today = dayKey(), buys = data.events.filter(e => e.kind === 'freeze'), frozen = new Set();
@@ -233,7 +248,7 @@
     /* Where the program stands. It moves on by one lesson per day at most, and a missed day moves nothing. */
     lessonDays: () => new Set(data.events.filter(e => e.kind === 'lesson').map(e => e.day)),
     today() { const d = game.lessonDays(), done = d.has(dayKey()); return { n: d.size - (done ? 1 : 0), done, total: d.size }; },
-    /* The program's three stages: weeks 1 to 4, 5 to 9, and 10 on. Later stages aim harder and have more stretch rounds. */
+    /* The program's three stages: weeks 1 to 4, 5 to 9, and 10 on. Each one has more stretch rounds. */
     stage: (n = game.today().n) => n < 28 ? 0 : n < 63 ? 1 : 2,
     stretches: (n = game.today().n) => n < 7 || night() ? 0 : game.stage(n) + 1,
     /* Check-ins: one at the start, then one for every 28 lesson days. */
@@ -284,7 +299,7 @@
   /* ---------- sound ---------- */
   let ac = null;
   const audio = {
-    unlock() { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state !== 'running') ac.resume(); } catch { ac = null; } },
+    unlock() { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state !== 'running') ac.resume().catch(() => {}); } catch { ac = null; } },
     get ready() { return !!ac && ac.state === 'running'; },
     /* A tone gliding from f0 to f1 Hz over ms, starting `delay` ms from now. */
     sweep(f0, f1, ms, { delay = 0, gain = 0.25, type = 'sine' } = {}) {
@@ -403,11 +418,11 @@
   };
 
   /* ---------- a session: warm-up, then trials whose level follows the player ----------
-     Wrong answers lower the level a full step. Right ones raise it by CLIMB, which grows with each stage of the program:
-     a fifth of a step settles near 83% correct, a quarter near 80%, a third near 75%, 0.4 near 71% and a half near 67%. Until the first miss it climbs a full step, to find the level fast. */
+     Wrong answers lower the level a full step. Right ones raise it by CLIMB:
+     a quarter of a step settles near 80% correct, and 0.4 near 71%. It stays the same for the whole program, so levels can be compared over time. Until the first miss it climbs a full step, to find the level fast. */
   const isBreak = e => e.kind === 'breathe' || e.kind === 'mind';
-  const CLIMB = { calm: [1 / 5, 1 / 4, 1 / 3], full: [1 / 3, 0.4, 0.5] };
-  const nextLevel = (level, ok, climbing) => clamp(ok ? level + (climbing ? 1 : CLIMB[calm() ? 'calm' : 'full'][game.stage()]) : level - 1, 1, MAX);
+  const CLIMB = { calm: 1 / 4, full: 0.4 };
+  const nextLevel = (level, ok, climbing) => clamp(ok ? level + (climbing ? 1 : CLIMB[calm() ? 'calm' : 'full']) : level - 1, 1, MAX);
   /* `ms` makes it a part of a lesson: it stops after the round in which that much playing time has passed, however fast the player is. */
   const run = (ex, stage, on, { ms = 0 } = {}) => {
     let ctl = null, paused = false, ended = false, wake = null;
@@ -429,13 +444,13 @@
     const go = async () => {
       for (let i = 0; i < practice; i++) { on.progress({ practice: true, i, total: practice, level: 1 }); await once(1, true, i); }
       let level = stats.startLevel(ex.id), climbing = first || !!stats.of(ex.id).at(-1).climb, best = 1; const levels = [], times = []; let right = 0;
-      /* Stretch rounds, in lessons only: two levels up. Clearing one lifts the level by one. A miss costs nothing, and neither counts in the scores. */
+      /* Stretch rounds, in lessons only: two levels up. They never move the level or count in the scores. */
       const reach = ms && !first ? game.stretches() : 0; let tried = 0, extra = 0;
       for (let i = 0; ms ? i < least || spent < ms : i < total; i++) {
         if (tried < reach && i >= 2 && spent / ms > (tried + 1) / (reach + 1)) {
           tried++; const up = Math.min(MAX, Math.round(level) + 2);
           on.progress({ practice: false, stretch: true, share: Math.min(0.95, spent / ms), level: up });
-          if ((await once(up, false, i + extra++)).correct) { best = Math.max(best, up); level = Math.min(MAX, level + 1); }
+          if ((await once(up, false, i + extra++)).correct) best = Math.max(best, up);
         }
         on.progress({ practice: false, share: ms ? Math.min(0.95, spent / ms) : i / total, level: Math.round(level) });
         const r = await once(level, false, i + extra);
@@ -457,6 +472,6 @@
   const LESSON_MS = { short: 58000, standard: 80000, long: 94000 };
   const lessonMs = () => LESSON_MS[data.settings.length];
 
-  const Brain = window.Brain = { makeCtx, fx, buzz, game, night, calm, FOCUS, lessonMs, SKILLS, MAX, exercises: list, byId, register, store, stats, audio, run, connect, testing, nextLevel, dayKey, addDays,
+  const Brain = window.Brain = { makeCtx, fx, buzz, game, night, calm, FOCUS, lessonMs, SKILLS, MAX, exercises: list, byId, register, store, stats, audio, run, connect, refresh, testing, nextLevel, dayKey, addDays,
     util: { esc, clamp, lerp, geo, rand, int, pick, shuffle, sample, mean, median } };
 })();

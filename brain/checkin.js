@@ -24,14 +24,14 @@
       } },
     { name: 'Match the symbols', how: 'Each symbol has a number, shown at the top. A symbol appears: tap its number. Four to practice, then keep going for one minute at a steady pace.',
       async run(ctx, memo) {
-        const key = shuffle(SHAPES.map((_, i) => i)); let last = -1, right = 0;                             // key[n - 1] is the symbol for number n
+        const key = shuffle(SHAPES.map((_, i) => i)); let last = -1, right = 0, wrong = 0;                             // key[n - 1] is the symbol for number n
         ctx.stage.innerHTML = `<ol class="key">${key.map((s, i) => `<li>${shape(s)}<b>${i + 1}</b></li>`).join('')}</ol><p class="say" role="status">Practice</p><div class="target"></div>`;
         const target = ctx.stage.querySelector('.target'), say = ctx.stage.querySelector('.say'), box = pad(ctx);
         const ask = async until => { let i; do i = int(0, 8); while (i === last); last = i; target.innerHTML = shape(key[i]); ctx.expect(box.children[i]); const v = await press(ctx, box, until); return v === null ? null : v === i + 1; };
         for (let k = 0; k < 4; k++) say.textContent = await ask() ? 'Right' : 'Not that one. Check the top row.';
         target.replaceChildren(); say.textContent = 'Ready? One minute.'; await ctx.sleep(1800); say.textContent = 'Go';
-        const until = performance.now() + (ctx.testing ? 3000 : 60000); for (;;) { const ok = await ask(until); if (ok === null) break; if (ok) right++; }
-        memo.speed = right;
+        const until = performance.now() + (ctx.testing ? 3000 : 60000); for (;;) { const ok = await ask(until); if (ok === null) break; if (ok) right++; else wrong++; }
+        memo.speed = Math.max(0, Math.round(right - wrong / 8));      // random taps are wrong eight times out of nine, so they come to nothing
       } },
     { name: 'Numbers backward', how: 'Numbers appear one at a time. Then enter them in reverse, last one first. For 2, 5, 9 you would enter 9, 5, 2. It gets longer until it gets too long, which happens to everyone.',
       async run(ctx, memo) {

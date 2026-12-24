@@ -28,7 +28,7 @@
   Brain.register({
     id: 'side-glance', name: 'Side glance', skill: 'speed',
     blurb: 'Take in the middle and the edge of a scene in a single glance.',
-    how: ['Keep your eyes on the dot in the middle.', 'A boat flashes up there, and a lighthouse flashes somewhere around it.', 'Choose the boat you saw, then the direction of the lighthouse. Ignore any rocks.'],
+    how: ['Look at the dot. A boat and a lighthouse flash.', 'First tap the boat you saw.', 'Then tap where the lighthouse was. Ignore any rocks.'],
     keys: 'Left or right arrow for the boat, then the number pad or Q W E A D Z X C for the direction',
     icon: '<path d="M4 28c8-12 24-12 32 0-8 12-24 12-32 0z"/><circle cx="25" cy="27" r="4.500"/><path d="M40 6v10M35 11h10"/>',
     trials: 20,

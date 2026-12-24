@@ -6,14 +6,14 @@ Short, adaptive brain exercises across six skills: attention, brain speed, memor
 - `app.js`: the lesson path, screens, charts and the player
 - `mascot.js`: Wrinkle the mascot and the small icons
 - `ex/*.js`: one file per exercise
-- `test/shell.js`: checks lessons, streaks, gems, saving and sync
+- `test/shell.js`: checks lessons, streaks, gems, saving and sync (`node test/shell.js 1/3` runs a third)
 - `test/play.js`: plays every exercise in a real browser (`node test/play.js`, needs Playwright)
 
 Progress is stored in `localStorage` (`sixfold.v1`). When the page runs as a claude.ai artifact with the `db` and `user` capabilities, it is also saved to the viewer's private area.
 
 ## Lessons and rewards
 
-`program.js` holds 13 weeks of daily lessons: a title and a real-life tip for each of the 91 days. The program moves on by one lesson per day at most, and a missed day moves nothing. More lessons on the same day are bonus lessons. `stats.lessonPlan(day)` picks each day's five exercises. Each runs for a set playing time (`LESSON_MS` in `core.js`), so a lesson takes 5 to 10 minutes at any speed. After day 91 the program starts over; add weeks to the end of the list to extend it. `mind.js` holds two calm breaks (answering a harsh thought, three good things); what a person types there is never stored. The program has three stages (weeks 1, 5 and 10). Each raises the difficulty target (`CLIMB`) and adds stretch rounds: two levels above the player's, with no cost for a miss. A chest opens after the fourth lesson of a week. Only sessions and events (`lesson`, `chest`, `freeze`) are stored. XP, gems, streaks, quests and badges are worked out from them in `Brain.game`, so two devices can merge without conflicts. Changing a reward value also changes past totals.
+`program.js` holds 13 weeks of daily lessons: a title and a real-life tip for each of the 91 days. The program moves on by one lesson per day at most, and a missed day moves nothing. More lessons on the same day are bonus lessons. `stats.lessonPlan(day)` picks each day's five exercises. Each runs for a set playing time (`LESSON_MS` in `core.js`), so a lesson takes 5 to 10 minutes at any speed. After day 91 the program starts over; add weeks to the end of the list to extend it. `mind.js` holds two calm breaks (answering a harsh thought, three good things); what a person types there is never stored. The program has three stages (weeks 1, 5 and 10). Each adds stretch rounds: two levels above the player's, which never move the level. `CLIMB` stays fixed, so levels can be compared over time, and `stats.gains()` leaves out the first two sessions of an exercise. A chest opens after the fourth lesson of a week. Only sessions and events (`lesson`, `chest`, `freeze`) are stored. XP, gems, streaks, quests and badges are worked out from them in `Brain.game`, so two devices can merge without conflicts. Changing a reward value also changes past totals.
 
 The focus setting gives each lesson two memory exercises and at least one awareness exercise (`FOCUS` in `core.js`). Exercises finished in a lesson are kept, so a lesson left halfway resumes.
 

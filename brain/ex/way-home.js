@@ -49,7 +49,7 @@
   Brain.register({
     id: 'way-home', name: 'Way home', skill: 'navigation',
     blurb: 'Follow a walk through town, then point the way back home.',
-    how: ['A walk starts at home. Follow every stretch of it.', 'Then the town is covered. Point straight towards home from where the walk stopped.', 'Later the map moves with you, and then you get directions in words. North is always up.'],
+    how: ['Follow the walk from home.', 'Then point straight back to home. North is up.'],
     keys: 'Number keys 1 to 8, left to right and top to bottom',
     icon: '<path d="M6 22 17 12l11 10M9 20v14h16V20"/><path d="M42 40H31M35 35l-5 5 5 5M42 40V26" />',
     trials: 10,

@@ -7,7 +7,7 @@
   Brain.register({
     id: 'lone-arrow', name: 'Lone arrow', skill: 'attention',
     blurb: 'Follow the arrow in the middle while its neighbors try to mislead you.',
-    how: ['Look at the arrow in the middle of the row.', 'Answer with the way it points: left or right. Ignore the others.', 'If the middle arrow is ringed in red, do nothing.'],
+    how: ['Look only at the arrow in the middle.', 'Tap the way it points: left or right.', 'If it is ringed in red, do nothing.'],
     keys: 'Left and right arrow keys',
     icon: '<path d="M10 24h26M28 14l10 10-10 10"/><path d="M8 10h6M8 38h6M34 6h6M34 42h6" opacity=".5"/>',
     trials: 30,

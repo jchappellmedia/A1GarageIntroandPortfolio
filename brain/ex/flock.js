@@ -39,7 +39,7 @@
   Brain.register({
     id: 'flock', name: 'Flock', skill: 'attention',
     blurb: 'Keep your eye on a few birds as the whole flock moves around.',
-    how: ['Some birds are ringed at the start. Remember which ones.', 'The rings vanish and the whole flock flies about. Keep following your birds.', 'When the flock stops, tap every bird that was ringed.'],
+    how: ['Remember the birds with rings.', 'Follow them while the flock flies about.', 'When it stops, tap the ones that had rings.'],
     keys: 'Tab to move between birds, Enter to choose',
     icon: '<path d="M6 18c5-5 9-4 12 2 3-6 7-7 12-2"/><path d="M22 36c4-4 7-3 10 2 3-5 6-6 10-2"/><circle cx="18" cy="17" r="14" stroke-dasharray="5 6" opacity=".5"/>',
     trials: 12,

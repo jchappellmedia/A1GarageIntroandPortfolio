@@ -13,7 +13,7 @@
   Brain.register({
     id: 'read-look', name: 'Read the look', skill: 'people',
     blurb: 'Catch the feeling that crosses a face before it is gone.',
-    how: ['Watch the dot. A face appears there with a feeling on it.', 'It soon goes back to a neutral look.', 'Pick the feeling you saw first. If the face never changed, that is calm.'],
+    how: ['A feeling crosses a face, then fades.', 'Pick the feeling you saw.', 'Later on, some faces never change. Those are Calm.'],
     keys: 'Number keys pick an answer',
     icon: '<circle cx="24" cy="24" r="18"/><path d="M13 17q4-4 8-1M27 16q4-3 8 1M17 24v1M31 24v1M16 32q8 6 16 0"/>',
     trials: 24,

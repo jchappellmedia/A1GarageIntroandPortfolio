@@ -111,7 +111,7 @@
   Brain.register({
     id: 'name-faces', name: 'Meet and greet', skill: 'people',
     blurb: 'Meet a few people, then remember who is who.',
-    how: ['You meet a small group, one person at a time. Each has a name and a fact.', 'After a short pause a face comes back.', 'Pick that person\'s name. Later on you may be asked for the fact instead.'],
+    how: ['Meet a few people, one at a time.', 'When a face comes back, pick the name.', 'Sometimes you are asked for their fact instead.'],
     keys: 'Number keys pick an answer',
     icon: '<circle cx="18" cy="17" r="8"/><path d="M4 41c1-9 6-13 14-13s13 4 14 13"/><path d="M31 9h13v10h-6l-4 4v-4h-3z"/>',
     trials: 8,

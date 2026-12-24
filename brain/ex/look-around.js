@@ -262,7 +262,7 @@
   Brain.register({
     id: 'look-around', name: 'Look around', skill: 'attention',
     blurb: 'Take in a whole scene, then answer one question about it.',
-    how: ['You see an everyday place for a few seconds. Let your eyes travel all around it.', 'Notice who is there, what they have, and where the way out is.', 'Then the curtain closes and you get one question. Take as long as you like to answer.'],
+    how: ['Look all around the place before the curtain closes.', 'Notice who is there, what they have, and the way out.', 'Then answer one question. Take your time.'],
     keys: 'Number keys pick an answer',
     icon: '<path d="M4 24C10 14 17 10 24 10S38 14 44 24C38 34 31 38 24 38S10 34 4 24Z"/><circle cx="24" cy="24" r="6.500"/><path d="M14 4l-4-1M34 4l4-1M14 44l-4 1M34 44l4 1" opacity=".5"/>',
     trials: 8,

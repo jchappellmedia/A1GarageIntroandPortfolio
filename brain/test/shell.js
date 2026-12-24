@@ -1,4 +1,4 @@
-/* Checks pausing, saving, backup, erasing and account sync. node test/shell.js (needs Playwright) */
+/* Checks pausing, saving, backup, erasing and account sync. node test/shell.js (needs Playwright). Add part of a name to run one test, or 1/3 to run a third of them. */
 const { chromium } = require('playwright'), path = require('path'), assert = require('assert'), fs = require('fs'), http = require('http');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
 const server = http.createServer((q, r) => { const f = path.join(__dirname, '..', path.normalize(q.url.split('?')[0])); if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'text/plain' }); fs.createReadStream(f).pipe(r); });
@@ -23,7 +23,7 @@ const tests = {
     const p = await ctx.newPage(); await p.goto(url); await p.evaluate(s => { Brain.store.add(s); Brain.store.set({ length: 'long' }); }, S('s-1', '2026-01-02', 5)); await p.reload();
     assert.deepEqual(await p.evaluate(() => [Brain.store.sessions.length, Brain.store.settings.length]), [1, 'long']);
     const backup = await p.evaluate(() => Brain.store.export()); await p.evaluate(() => location.hash = 'about'); await p.click('#reset'); assert.equal(await p.evaluate(() => Brain.store.sessions.length), 1); await p.click('#reset'); assert.equal(await p.evaluate(() => Brain.store.sessions.length), 0);
-    await p.fill('#paste', 'nonsense'); await p.click('#restore'); assert.match(await p.textContent('#note'), /not a Sixfold backup/);
+    await p.click('#back summary'); await p.fill('#paste', 'nonsense'); await p.click('#restore'); assert.match(await p.textContent('#note'), /not a Sixfold backup/);
     await p.fill('#paste', backup); await p.click('#restore'); assert.match(await p.textContent('#note'), /Restored 1 record\./); await p.reload(); assert.equal(await p.evaluate(() => Brain.store.sessions.length), 1); return p;
   },
   async 'hostile backup stays text'(ctx) {
@@ -52,7 +52,7 @@ const tests = {
       await p.waitForSelector('.result'); while (!await p.isVisible('#more')) { await p.waitForTimeout(450); await p.click('#on'); }
       assert.deepEqual(await p.evaluate(() => [Brain.game.lessons(), Brain.store.sessions.length]), [n, n * 5]); await p.waitForTimeout(450); if (n < 2) await p.click('#more');
     }
-    await p.click('.party [data-close]'); assert.equal(await p.locator('.node.past').count(), 1); assert.match(await p.textContent('.unit'), /Today is done/); assert.match(await p.textContent('.bubble'), /Tomorrow/); assert.equal(await p.evaluate(() => Brain.stats.streak()), 1); return p;
+    await p.click('.party [data-close]'); assert.match(await p.textContent('.past-days'), /1 day done/); assert.match(await p.textContent('.unit'), /Today is done/); assert.match(await p.textContent('.bubble'), /Tomorrow/); assert.equal(await p.evaluate(() => Brain.stats.streak()), 1); return p;
   },
   async 'two tabs keep each other’s progress'(ctx) {
     const a = await ctx.newPage(), b = await ctx.newPage(); await a.goto(url); await b.goto(url); await a.evaluate(s => Brain.store.add(s), S('s-a', '2026-01-02', 5)); await b.waitForTimeout(150); await b.evaluate(s => Brain.store.add(s), S('s-b', '2026-01-03', 5)); await a.reload();
@@ -67,7 +67,7 @@ const tests = {
   async 'calm by default, with memory and awareness in every lesson'(ctx) {
     const p = await ctx.newPage(); await p.clock.setFixedTime(new Date(2026, 5, 3, 14)); await p.goto(url); await p.evaluate(() => localStorage.setItem('sixfold.v1', '{}')); await p.reload();
     const r = await p.evaluate(() => ({ calm: Brain.calm(), night: Brain.night(), body: document.body.classList.contains('calm'), text: document.querySelector('main').innerText, plan: Brain.stats.plan().map(e => e.id), F: Brain.FOCUS, up: Brain.nextLevel(5, true, false), m: ['lone-arrow', 'rule-shift', 'turnabout'].map(i => Brain.byId(i).measure(15)).join() }));
-    assert.deepEqual([r.calm, r.night, r.body, r.up], [true, false, true, 5.2]); assert(!/streak/i.test(r.text)); assert.equal(r.plan.length, 5); assert(r.F.memory.includes(r.plan[0]) && r.F.awareness.includes(r.plan[1])); assert(!/seconds each|seconds to answer|, \d+ seconds/.test(r.m), r.m);
+    assert.deepEqual([r.calm, r.night, r.body, r.up], [true, false, true, 5.25]); assert(!/streak/i.test(r.text)); assert.equal(r.plan.length, 5); assert(r.F.memory.includes(r.plan[0]) && r.F.awareness.includes(r.plan[1])); assert(!/seconds each|seconds to answer|, \d+ seconds/.test(r.m), r.m);
   },
   async 'evening: breathing first, one exercise, then stop'(ctx) {
     const p = await ctx.newPage(); await p.clock.setFixedTime(new Date(2026, 5, 3, 23)); await p.goto(url + '?test'); await p.evaluate(() => { localStorage.setItem('sixfold.v1', '{}'); }); await p.reload(); await p.evaluate(bot);
@@ -89,19 +89,42 @@ const tests = {
     await p.evaluate(() => location.hash = 'progress'); await p.waitForTimeout(100); assert.equal(await p.locator('.weeks details').count(), 13);
   },
   async 'a check-in measures, saves and comes back after four weeks'(ctx) {
-    const p = await ctx.newPage(); await p.goto(url + '?test'); await p.evaluate(bot); await p.click('.road [data-check]'); await p.waitForTimeout(450); await p.click('#on');
-    for (let i = 1; i <= 5; i++) { await p.waitForSelector(`.tag >> text=Part ${i} of 5`, { timeout: 25000 }); await p.waitForTimeout(450); await p.click('#on'); if (i === 1) { await p.keyboard.press('Escape'); await p.waitForSelector('text=interrupted'); await p.waitForTimeout(450); await p.click('#on'); } }
+    const p = await ctx.newPage(); await p.goto(url + '?test#progress'); await p.evaluate(bot); await p.click('main [data-check]'); await p.waitForTimeout(450); await p.click('#on');
+    for (let i = 1; i <= 5; i++) { await p.waitForSelector(`.tag >> text=Part ${i} of 5`, { timeout: 25000 }); await p.waitForTimeout(450); await p.click('#on'); if (i === 1) { await p.keyboard.press('Escape'); await p.waitForSelector('text=interrupted'); assert(await p.isVisible('.stop')); await p.waitForTimeout(450); await p.click('#on'); } }
     await p.waitForSelector('text=starting point'); const r = await p.evaluate(() => { const { store, game, dayKey, addDays } = Brain, c = game.checks()[0], out = { c, due: game.checkDue(), left: game.checkIn() }; store.import(JSON.stringify({ app: 'sixfold', sessions: [], events: [{ ...c, id: 'e-check-old', at: c.at - 40 * 864e5, day: addDays(dayKey(), -40) }, { id: 'e-check-bad', kind: 'check', at: c.at, day: c.day }] })); out.n = game.checks().length; return out; });
     assert.equal(r.c.words, 12); assert.equal(r.c.span, 16); assert.equal(r.c.slips, 6); assert(r.c.speed > 10); assert.deepEqual([r.due, r.left, r.n], [false, 28, 2]);
     await p.waitForTimeout(450); await p.click('.party [data-close]'); assert.equal(await p.locator('.road [data-check]').count(), 0); await p.evaluate(() => location.hash = 'progress'); await p.waitForTimeout(100); assert.match(await p.textContent('.checks'), /Same/);
   },
-  async 'rounds get harder as the program goes on'(ctx) {
+  async 'more stretch rounds as the program goes on, and they never move the level'(ctx) {
     const p = await ctx.newPage(); await p.goto(url + '?test'); await p.evaluate(bot);
     const r = await p.evaluate(async () => { const { store, game, run, nextLevel, dayKey, addDays, byId } = Brain, out = []; store.add({ id: 's-1', ex: 'next-shape', at: Date.now() - 9e9, day: '2026-01-01', level: 8, best: 8, acc: .8, trials: 9, ms: 1, next: 8 }); let n = 0;
       for (const want of [0, 7, 28, 63]) { while (n < want) { n++; store.import(JSON.stringify({ app: 'sixfold', sessions: [], events: [{ id: 'e-l-' + n, kind: 'lesson', at: Date.now() - n * 864e5, day: addDays(dayKey(), -n), combo: 1 }] })); }
         const st = document.createElement('div'); document.body.append(st); const seen = []; await run(byId('next-shape'), st, { progress: x => seen.push(x.stretch ? 1 : 0), feedback: async () => {} }, { ms: 80000 }).done; st.remove(); out.push([want, seen.filter(Boolean).length, +(nextLevel(5, true, false) - 5).toFixed(2)]); }
       return out; });
-    assert.deepEqual(r, [[0, 0, 0.33], [7, 1, 0.33], [28, 2, 0.4], [63, 3, 0.5]]);
+    assert.deepEqual(r, [[0, 0, 0.4], [7, 1, 0.4], [28, 2, 0.4], [63, 3, 0.4]]);
+  },
+  async 'a lesson that runs past midnight counts for the day it began'(ctx) {
+    const p = await ctx.newPage(); await p.clock.setFixedTime(new Date(2026, 5, 3, 23, 55)); await p.goto(url + '?test'); await p.evaluate(() => localStorage.setItem('sixfold.v1', '{"settings":{"evening":0}}')); await p.reload(); await p.evaluate(bot); await p.click('.unit .go');
+    for (let i = 1; i <= 5; i++) { await p.waitForSelector(`.intro >> text=Exercise ${i} of 5`, { timeout: 15000 }); if (i === 4) await p.clock.setFixedTime(new Date(2026, 5, 4, 0, 2)); if (await p.isVisible('#mute')) { await p.click('#mute'); await p.waitForSelector('#begin'); } await p.waitForTimeout(450); await p.click('#begin'); }
+    await p.waitForSelector('.result', { timeout: 15000 }); await p.clock.setFixedTime(new Date(2026, 5, 4, 9)); await p.reload();
+    assert.deepEqual(await p.evaluate(() => [Brain.game.today(), Brain.game.parts().length, new Set(Brain.store.sessions.map(s => s.ex)).size]), [{ n: 1, done: false, total: 1 }, 0, 5]); assert.doesNotMatch(await p.textContent('.unit'), /Today is done/);
+  },
+  async 'another device’s lesson and the newest settings arrive when the page is shown again'(ctx) {
+    const p = await ctx.newPage(); await p.clock.setFixedTime(new Date(2026, 5, 3, 10)); await p.goto(url); await p.evaluate(() => localStorage.setItem('sixfold.v1', JSON.stringify({ owner: 'u1', settings: { calm: false, setAt: Date.now() - 1000 }, sessions: [] })));
+    await p.addInitScript(fakeClaude, { 'data/users/u1/prefs': { calm: true, daily: 80 } }); await p.reload(); await p.waitForFunction(() => Brain.store.where === 'account'); assert.equal(await p.evaluate(() => Brain.store.settings.calm), false);
+    await p.evaluate(() => { const at = Date.now(); __docs.set('data/users/u1/e-lesson-9', { id: 'e-lesson-9', kind: 'lesson', at, day: Brain.dayKey(), combo: 1 }); }); await p.clock.setFixedTime(new Date(2026, 5, 3, 11));
+    await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.waitForFunction(() => Brain.game.today().done); assert.match(await p.textContent('.unit'), /Today is done/);
+  },
+  async 'declining sound never repeats an exercise, and practice alone shows no gain'(ctx) {
+    const p = await ctx.newPage(); await p.goto(url);
+    const r = await p.evaluate(() => { const { store, stats, exercises, byId, dayKey, addDays, nextLevel, util } = Brain, bad = []; let asked = 0;
+      for (const focus of [true, false]) for (let d = 0; d < 91; d++) { store.reset(); store.set({ focus }); store.import(JSON.stringify({ app: 'sixfold', sessions: [], events: Array.from({ length: d }, (_, i) => ({ id: 'e-l-' + i, kind: 'lesson', at: Date.now() - (d - i) * 864e5, day: addDays(dayKey(), i - d), combo: 1 })) }));
+        const used = []; while (used.length < 5) { const left = stats.plan(); let ex = left[0]; if (ex.audio) { asked++; ex = stats.instead(ex, [...used, ...left.map(e => e.id)]); } used.push(ex.id); store.add({ id: `s-${d}-${used.length}`, ex: ex.id, at: Date.now() + used.length / 10, day: dayKey(), level: 3, best: 3, acc: 1, trials: 5, ms: 1, lesson: true }); }
+        if (new Set(used).size < 5 || used.some(id => byId(id).audio)) bad.push([focus, d, used]); }
+      store.reset(); const now = Date.now() - 1e9, all = []; let seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;      // a player whose ability never changes
+      exercises.forEach((e, k) => { let level = 1, climb = true; const able = 4 + k; for (let i = 0; i < 33; i++) { const ls = []; for (let t = 0; t < 12; t++) { ls.push(level); const ok = rnd() < .25 + .75 / (1 + Math.exp((level - able) * 1.2)); if (!ok) climb = false; level = nextLevel(level, ok, climb); } all.push({ id: `s-x${k}-${i}`, ex: e.id, at: now + i, day: '2026-01-01', level: util.mean(ls.slice(6)), best: 1, acc: .8, trials: 12, ms: 1, next: level }); } });
+      store.import(JSON.stringify({ app: 'sixfold', sessions: all })); return { asked, bad, gain: stats.gains() }; });
+    assert(r.asked > 20); assert.deepEqual(r.bad, []); assert.equal(r.gain.n, 14); assert(Math.abs(r.gain.by) < 0.6, 'gain ' + r.gain.by); console.log('     fixed player:', r.gain.by.toFixed(2), 'levels');
   },
   async 'calm breaks count, and typed words are never stored'(ctx) {
     const p = await ctx.newPage({ viewport: { width: 360, height: 640 } }); await p.goto(url + '?test');
@@ -112,6 +135,16 @@ const tests = {
     assert.equal(await p.evaluate(() => Brain.game.day().breaths), 1); assert(!(await p.evaluate(() => JSON.stringify(localStorage))).includes('zebra-secret'));
     await p.reload(); await p.click('[data-calm]'); await p.waitForTimeout(450); await p.click('[data-well]'); for (let i = 0; i < 3; i++) { await p.waitForTimeout(450); await p.fill('#mine', 'zebra-secret'); await p.click('#on'); }
     await p.waitForSelector('text=Three good things'); assert.equal(await p.evaluate(() => Brain.game.day().breaths), 2); assert(!(await p.evaluate(() => JSON.stringify(localStorage))).includes('zebra-secret'));
+  },
+  async 'calm mode: two screens after a lesson, and nothing about streaks'(ctx) {
+    const p = await ctx.newPage(); await p.goto(url); await p.evaluate(() => localStorage.setItem('sixfold.v1', JSON.stringify({ settings: { evening: 0 } }))); await p.goto(url + '?test'); await p.evaluate(bot); let text = ''; const keep = async () => text += await p.textContent('#player');
+    assert.equal(await p.locator('.stats').count(), 0); await p.click('.unit .go');
+    for (let i = 1; i <= 5; i++) { await p.waitForSelector(`.intro >> text=Exercise ${i} of 5`, { timeout: 20000 }); if (await p.isVisible('#mute')) { await p.waitForTimeout(420); await p.click('#mute'); } await p.waitForTimeout(420); await p.click('#begin'); }
+    await p.waitForSelector('.result', { timeout: 20000 }); await keep(); await p.waitForTimeout(450); await p.click('#on'); await p.waitForSelector('text=A good place to stop'); await keep(); await p.waitForTimeout(450); await p.click('.party .go');
+    text += await p.textContent('main'); assert.equal(await p.locator('.unit .go').count(), 0); assert.match(await p.textContent('.unit'), /Bonus lesson/); await p.evaluate(() => location.hash = 'progress'); await p.waitForTimeout(100); text += await p.textContent('main'); assert(!/streak|in a row/i.test(text.replace('Get 10 right in a row', '').replace('Get 20 right in a row', '')), text.match(/.{30}(streak|in a row).{10}/i)?.[0]);
+  },
+  async 'a breathing break stopped early says nothing and counts nothing'(ctx) {
+    const p = await ctx.newPage(); await p.goto(url + '?test'); await p.click('[data-calm]'); await p.waitForTimeout(450); await p.click('[data-breathe]'); await p.click('[data-min="5"]'); await p.click('#stop'); assert(!await p.isVisible('#player')); assert.equal(await p.evaluate(() => Brain.stats.days().size), 0);
   },
   async 'sounds and vibration follow the settings'(ctx) {
     const p = await ctx.newPage(); await p.addInitScript(() => { window.__v = []; Object.defineProperty(navigator, 'vibrate', { value: x => { __v.push(x); return true; } }); }); await p.goto(url);
@@ -128,7 +161,7 @@ const tests = {
 (async () => {
   await new Promise(r => server.listen(0, r)); url = `http://localhost:${server.address().port}/index.html`;
   const b = await chromium.launch(); let bad = 0;
-  const only = process.argv[2], jobs = Object.entries(tests).filter(([n]) => !only || n.includes(only)); const work = async () => { while (jobs.length) { const [n, f] = jobs.shift(); const c = await b.newContext(); await c.addInitScript(() => { if (location.protocol === 'http:' && !localStorage.getItem('sixfold.v1')) localStorage.setItem('sixfold.v1', JSON.stringify({ settings: { calm: false, evening: 0 } })); }); const errs = []; c.on('weberror', e => errs.push(e.error().message)); await c.route(/^https/, r => r.abort());
+  const only = process.argv[2], [, part, of] = /^(\d)\/(\d)$/.exec(only) || [], jobs = Object.entries(tests).filter(([n], i) => !only || (of ? i % of === part - 1 : n.includes(only))); const work = async () => { while (jobs.length) { const [n, f] = jobs.shift(); const c = await b.newContext(); await c.addInitScript(() => { if (location.protocol === 'http:' && !localStorage.getItem('sixfold.v1')) localStorage.setItem('sixfold.v1', JSON.stringify({ settings: { calm: false, evening: 0 } })); }); const errs = []; c.on('weberror', e => errs.push(e.error().message)); await c.route(/^https/, r => r.abort());
     try { await f(c); assert.deepEqual(errs, []); console.log('ok  ', n); } catch (e) { bad++; console.log('FAIL', n, e.message.split('\n').slice(0, 6).join(' ')); } await c.close(); } }; await Promise.all([work(), work(), work(), work()]);
   await b.close(); process.exit(bad ? 1 : 0);
 })();

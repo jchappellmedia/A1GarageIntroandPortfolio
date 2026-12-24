@@ -24,7 +24,7 @@
   Brain.register({
     id: 'rule-shift', name: 'Rule shift', skill: 'intelligence',
     blurb: 'Sort cards by color, shape or number, and keep up when the rule changes.',
-    how: ['Read the rule: sort by color, shape or number.', 'A card appears. Choose the pile below that matches it by that rule, and ignore everything else.', 'The rule changes now and then. Later on it is only shown when it changes. Each color also has its own pattern.'],
+    how: ['Read the rule: color, shape or number.', 'Tap the pile that matches the card by that rule.', 'The rule changes now and then, so keep it in mind.'],
     keys: 'Number keys 1 to 4',
     icon: '<rect x="7" y="6" width="18" height="24" rx="4"/><rect x="24" y="19" width="17" height="23" rx="4"/><path d="M31 6c6 0 9 3 9 8M36 11l4 4 4-4"/><circle cx="16" cy="18" r="4"/>',
     trials: 28,

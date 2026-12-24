@@ -36,7 +36,7 @@
   Brain.register({
     id: 'turnabout', name: 'Turnabout', skill: 'navigation',
     blurb: 'Turn a figure in your mind and pick it out from its mirror images.',
-    how: ['Study the large figure at the top.', 'One figure below is the same one, turned like a wheel. The rest are mirror images.', 'Choose the one that has only been turned.'],
+    how: ['One shape below is the top shape, turned.', 'The others are flipped, as in a mirror.', 'Tap the turned one.'],
     keys: 'Number keys',
     icon: '<path d="M10 30h10V18h8v20H10z"/><path d="M26 8c9 0 14 6 14 14M36 18l4 5 4-5"/>',
     trials: 18,

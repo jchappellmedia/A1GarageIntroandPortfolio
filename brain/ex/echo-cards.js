@@ -43,7 +43,7 @@
   Brain.register({
     id: 'echo-cards', name: 'Past cards', skill: 'memory',
     blurb: 'Cards go by one at a time. When they stop, look back in your mind.',
-    how: ['Cards appear one at a time, then stop without warning.', 'Pick the card that came just before the last one.', 'On later levels you look further back: two, three, four or five cards before the last.'],
+    how: ['Cards appear one at a time, then stop.', 'Pick the card that came just before the last one.'],
     keys: 'Number keys',
     icon: '<rect x="6" y="14" width="20" height="26" rx="4" opacity=".5"/><path d="M17 9h14a4 4 0 0 1 4 4v20" opacity=".7"/><path d="M42 20c0 14-6 20-20 20M28 34l-7 6 7 5"/>',
     trials: 20,

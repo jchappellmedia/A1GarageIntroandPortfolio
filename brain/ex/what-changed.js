@@ -175,7 +175,7 @@
   Brain.register({
     id: 'what-changed', name: 'What changed?', skill: 'memory',
     blurb: 'Look around a room, then find the one thing that is different.',
-    how: ['Take a good look at the scene. A curtain will cover it for a moment.', 'When it opens, one thing is different. Tap it, in your own time.', 'If something is gone, tap the empty place. If something moved, tap where it is now.'],
+    how: ['Look at the scene before the curtain closes.', 'When it opens, tap the one thing that is different.', 'Gone? Tap the empty place. Moved? Tap where it is now.'],
     keys: 'Arrow keys or Tab to move between places, Enter to choose',
     icon: '<path d="M5 40h38M10 40V24h12v16M22 28q8 0 8 4t-8 4"/><circle cx="35" cy="14" r="8" stroke-dasharray="3 5"/>',
     trials: 10,
