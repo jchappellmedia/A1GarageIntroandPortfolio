@@ -21,7 +21,7 @@
       if (ctx.audio.ready || ctx.testing) return;
       ctx.say('No sound yet. Check your speakers or headphones, then try again.');
       await ctx.choose([{ value: 'again', label: 'Try the sound again' }], { cols: 1, className: 'one' });
-      ctx.stage.querySelector('.choices').remove();
+      ctx.audio.prime(); ctx.stage.querySelector('.choices').remove();
     }
   };
 
@@ -41,8 +41,8 @@
       const waves = ctx.stage.querySelector('.waves'), into = ctx.stage.querySelector('.answers'); let busy = false;
       const play = async () => {
         if (busy) return; busy = true; waves.classList.add('on');
-        pair.forEach((d, i) => ctx.audio.sweep(d === 'up' ? base / half : base * half, d === 'up' ? base * half : base / half, s.ms, { delay: i * (s.ms + s.gap) }));
-        await ctx.sleep(2 * s.ms + s.gap + 120); waves.classList.remove('on'); busy = false;
+        const over = ctx.audio.tones(pair.map((d, i) => ({ from: d === 'up' ? base / half : base * half, to: d === 'up' ? base * half : base / half, ms: s.ms, delay: i * (s.ms + s.gap) })));
+        await ctx.sleep(2 * s.ms + s.gap + 120); await Promise.race([over, ctx.sleep(1200)]);          // a file can start a little late waves.classList.remove('on'); busy = false;
       };
       await ctx.sleep(700); await play();
       ctx.say('What did you hear?');

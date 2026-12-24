@@ -115,3 +115,4 @@ html{overflow-x:clip}@media(max-width:359px){.trail{zoom:.85}}
 .night .plain-card{color:var(--ink)}.night .unit .tip{color:var(--ink);background:#ffffff0f}.night .unit .small button{color:var(--ink);border-color:var(--edge)}
 @media(max-width:640px) and (max-height:700px){.dusk .mascot{width:72px}.dusk>div{gap:8px}}
 .gains li{overflow-wrap:break-word}.gains li>span{min-width:0}
+.hear{margin:10px 0 18px;display:grid;gap:8px}.hear p{margin:0}.hear .row{margin:0;display:grid;grid-template-columns:1fr 1fr;gap:8px}.intro .hear{margin:10px 0 0}

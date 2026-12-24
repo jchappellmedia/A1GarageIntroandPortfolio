@@ -46,7 +46,7 @@
   /* ---------- saved progress ----------
      Always in this browser. On claude.ai, also in the viewer's private area of the page's database. */
   const KEY = 'sixfold.v1';
-  const DEFAULTS = { length: 'standard', sound: true, haptics: true, daily: 20, calm: true, evening: 21, focus: true, wear: '', resetAt: 0, resetSet: 0 };
+  const DEFAULTS = { length: 'standard', sound: true, haptics: true, daily: 20, calm: true, evening: 21, focus: true, listen: true, wear: '', resetAt: 0, resetSet: 0 };
   const DAILY = [20, 40, 80, 120];                                // XP a day to choose from
   const EVENINGS = [0, 19, 20, 21, 22, 23], WEAR = ['glasses', 'scarf', 'cap', 'party'];
   const listeners = new Set();
@@ -73,7 +73,7 @@
     if (s && LENGTH[s.length]) o.length = s.length;
     if (s && typeof s.sound === 'boolean') o.sound = s.sound;
     if (s && DAILY.includes(s.daily)) o.daily = s.daily;
-    for (const k of ['calm', 'focus', 'haptics']) if (s && typeof s[k] === 'boolean') o[k] = s[k];
+    for (const k of ['calm', 'focus', 'haptics', 'listen']) if (s && typeof s[k] === 'boolean') o[k] = s[k];
     if (s && EVENINGS.includes(s.evening)) o.evening = s.evening;
     if (s && WEAR.includes(s.wear)) o.wear = s.wear;
     if (s && s.times && typeof s.times === 'object') o.times = Object.fromEntries(Object.keys(DEFAULTS).filter(k => num(s.times[k])).map(k => [k, Math.min(s.times[k], now)]));
@@ -224,6 +224,7 @@
       // A part may have been swapped for another exercise, so match by exercise, then by kind, then by place.
       for (const id of done) { let i = left.indexOf(id); if (i < 0) i = left.findIndex(x => group(x) === group(id) && byId(x).audio); if (i < 0) i = left.findIndex(x => group(x) === group(id)); left.splice(Math.max(0, i), 1); }
       if (night()) left.forEach((id, i) => { if (!QUIET.includes(id)) { const free = QUIET.filter(x => byId(x) && !left.includes(x) && !done.includes(x)).sort((x, y) => (group(x) !== group(id)) - (group(y) !== group(id)) || order(x) - order(y)); if (free.length) left[i] = free[0]; } });
+      if (!data.settings.listen) left.forEach((id, i) => { if (byId(id).audio) left[i] = stats.instead(byId(id), [...done, ...left])?.id || id; });
       return left.map(byId);
     },
     /* A silent exercise to play in place of one that needs sound: the same kind, and not already in this lesson. */
@@ -324,13 +325,52 @@
     bus = ac.createGain(); bus.gain.value = 1.6; const l = ac.createDynamicsCompressor(); l.threshold.value = -6; l.knee.value = 4; l.ratio.value = 12; l.attack.value = 0.002; l.release.value = 0.08;
     bus.connect(l).connect(ac.destination); rich = ac.createPeriodicWave(new Float32Array(5), new Float32Array([0, 1, 0.5, 0.3, 0.15])); return bus;
   };
+  /* Some phones and apps silence live sound but still play files, so there is a second way: draw the notes into a small WAV
+     and play that. `way` is what this device was found to need: 'file', 'live', or '' when nobody has tested it yet. */
+  let way = '', fileOk = false, fault = ''; const reels = {};
+  try { way = localStorage.getItem('sixfold.sound') || ''; } catch { /* storage blocked */ }
+  const wav = notes => {
+    const R = 44100, lead = 0.06, len = Math.max(0.05, ...notes.map(n => n.at + n.len)) + lead + 0.1, N = Math.ceil(len * R), mix = new Float32Array(N);
+    for (const n of notes) {
+      const k = Math.log(n.to / n.from), from = Math.round((n.at + lead) * R), M = Math.floor(n.len * R), edge = Math.min(0.008, n.len / 4);
+      for (let i = 0; i < M && from + i < N; i++) {
+        const t = i / R, turn = 2 * Math.PI * n.from * (k ? n.len / k * (Math.exp(k * t / n.len) - 1) : t), fade = Math.min(1, t / edge, (n.len - t) / edge) * (n.bell ? Math.exp(-6 * t / n.len) : 1);
+        mix[from + i] += n.gain * fade * (Math.sin(turn) + 0.5 * Math.sin(2 * turn) + 0.3 * Math.sin(3 * turn)) / 1.5;
+      }
+    }
+    const v = new DataView(new ArrayBuffer(44 + N * 2)), text = (at, s) => [...s].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
+    text(0, 'RIFF'); v.setUint32(4, 36 + N * 2, true); text(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, R, true); v.setUint32(28, R * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); text(36, 'data'); v.setUint32(40, N * 2, true);
+    mix.forEach((x, i) => v.setInt16(44 + i * 2, clamp(x, -0.95, 0.95) * 32767, true));
+    return URL.createObjectURL(new Blob([v.buffer], { type: 'audio/wav' }));
+  };
+  /* One lasting player each for tones and effects: phones only let a player start by itself after a tap has started it once. */
+  const reel = async (name, notes) => {
+    const p = reels[name] ||= new Audio(), old = p.src; p.src = wav(notes); p.volume = 1; if (old) URL.revokeObjectURL(old);
+    const over = new Promise(ok => { p.onended = p.onerror = ok; });
+    try { await p.play(); fileOk = true; } catch (e) { if (e.name !== 'AbortError') { fault = e.name; fileOk = false; } throw e; }
+    return over;
+  };
+  /* Starting a player pauses the person's own music, so this waits until a file is really about to be needed. */
+  const woken = {}, prime = name => { if (!woken[name]) { woken[name] = true; reel(name, []).catch(e => { if (e.name !== 'AbortError') woken[name] = false; }); } };
+  let batch = null;
   const audio = {
+    get way() { return way; },
+    keep(w) { way = w; try { localStorage.setItem('sixfold.sound', w); } catch { /* storage blocked */ } },
+    /* What this page can see about sound, for a bug report. */
+    report: () => `live ${ac ? `${ac.state} ${ac.sampleRate}` : 'off'}, file ${fault || (fileOk ? 'played' : 'not tried')}, ${/iPhone|iPad/.test(navigator.userAgent) ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Android' : 'computer'}`,
+    /* Gliding tones, as [{ from, to, ms, delay }]. Resolves when they are over. Files first, since they are heard most often. */
+    async tones(list, by = way || 'file') {
+      if (by === 'file') try { await reel('tones', list.map(n => ({ from: n.from, to: n.to, len: n.ms / 1000, at: (n.delay || 0) / 1000, gain: 0.9 }))); return; } catch (e) { if (e.name === 'AbortError') return; /* otherwise it was refused: play it live */ }
+      list.forEach(n => audio.sweep(n.from, n.to, n.ms, { delay: n.delay })); await new Promise(ok => setTimeout(ok, Math.max(...list.map(n => n.ms + (n.delay || 0)))));
+    },
     /* For an exercise that needs sound: ask iPhones to play it even in silent mode. Effects leave silent mode alone. */
     loud(on) { needed = on; session(on); },
     /* Two slow, clear tones, one up and one down, to check that sound works. */
-    test() { session(true); audio.unlock(); audio.sweep(600, 1400, 600); audio.sweep(1400, 600, 600, { delay: 900 }); setTimeout(() => { if (!needed) session(false); }, 2500); },
-    unlock() { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state !== 'running') ac.resume().catch(() => {}); } catch { ac = null; } },
-    get ready() { return !!ac && ac.state === 'running'; },
+    async test(by) { session(true); audio.unlock(); await Promise.race([audio.tones([{ from: 600, to: 1400, ms: 600 }, { from: 1400, to: 600, ms: 600, delay: 900 }], by), new Promise(ok => setTimeout(ok, 3000))]); if (!needed) session(false); },
+    /* Call from the tap that starts something with tones. */
+    prime() { if (way !== 'live') prime('tones'); },
+    unlock() { if (way === 'file' && data.settings.sound && !night()) prime('effects'); try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state !== 'running') ac.resume().catch(() => {}); } catch { ac = null; } },
+    get ready() { return fileOk && way !== 'live' || !!ac && ac.state === 'running'; },
     /* A tone gliding from f0 to f1 Hz over ms, starting `delay` ms from now. */
     sweep(f0, f1, ms, { delay = 0, gain = 0.55 } = {}) {
       if (!ac) return; const to = out(), t = ac.currentTime + delay / 1000 + 0.02, d = ms / 1000, edge = Math.min(0.008, d / 4);
@@ -342,6 +382,10 @@
     tone(f, ms, o) { audio.sweep(f, f, ms, o); },
     /* A soft bell: a note with a quick start and a long fade. */
     bell(f, { delay = 0, gain = 0.12, len = 350 } = {}) {
+      if (way === 'file') {                                      // gather the notes of one effect into one file
+        if (!batch) { batch = []; queueMicrotask(() => { const b = batch; batch = null; reel('effects', b).catch(() => {}); }); }
+        return void batch.push({ from: f, to: f, len: len / 1000, at: delay / 1000, gain: gain * 3, bell: true });
+      }
       if (!ac) return; const to = out(), t = ac.currentTime + delay / 1000 + 0.01;
       for (const [k, v] of [[1, 1], [2, 0.3], [3, 0.08]]) { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = f * k; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain * v, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + len / 1000 / k); o.connect(g).connect(to); o.start(t); o.stop(t + len / 1000 + 0.05); }
     },
