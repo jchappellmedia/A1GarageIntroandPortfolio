@@ -316,22 +316,34 @@
 
   /* ---------- sound ---------- */
   let ac = null;
+  /* Everything plays through one limiter, so it can be loud without crackling. */
+  let bus = null, rich = null, needed = false;
+  const session = on => { try { if (navigator.audioSession) navigator.audioSession.type = on ? 'playback' : 'auto'; } catch { /* not here */ } };
+  const out = () => {
+    if (bus) return bus;
+    bus = ac.createGain(); bus.gain.value = 1.6; const l = ac.createDynamicsCompressor(); l.threshold.value = -6; l.knee.value = 4; l.ratio.value = 12; l.attack.value = 0.002; l.release.value = 0.08;
+    bus.connect(l).connect(ac.destination); rich = ac.createPeriodicWave(new Float32Array(5), new Float32Array([0, 1, 0.5, 0.3, 0.15])); return bus;
+  };
   const audio = {
+    /* For an exercise that needs sound: ask iPhones to play it even in silent mode. Effects leave silent mode alone. */
+    loud(on) { needed = on; session(on); },
+    /* Two slow, clear tones, one up and one down, to check that sound works. */
+    test() { session(true); audio.unlock(); audio.sweep(600, 1400, 600); audio.sweep(1400, 600, 600, { delay: 900 }); setTimeout(() => { if (!needed) session(false); }, 2500); },
     unlock() { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state !== 'running') ac.resume().catch(() => {}); } catch { ac = null; } },
     get ready() { return !!ac && ac.state === 'running'; },
     /* A tone gliding from f0 to f1 Hz over ms, starting `delay` ms from now. */
-    sweep(f0, f1, ms, { delay = 0, gain = 0.25, type = 'sine' } = {}) {
-      if (!ac) return; const t = ac.currentTime + delay / 1000 + 0.02, d = ms / 1000, edge = Math.min(0.008, d / 4);
-      const o = ac.createOscillator(), g = ac.createGain(); o.type = type;
+    sweep(f0, f1, ms, { delay = 0, gain = 0.55 } = {}) {
+      if (!ac) return; const to = out(), t = ac.currentTime + delay / 1000 + 0.02, d = ms / 1000, edge = Math.min(0.008, d / 4);
+      const o = ac.createOscillator(), g = ac.createGain(); o.setPeriodicWave(rich);             // a few overtones, because phone speakers barely play low pure tones
       o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + d);
       g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + edge); g.gain.setValueAtTime(gain, t + d - edge); g.gain.linearRampToValueAtTime(0, t + d);
-      o.connect(g).connect(ac.destination); o.start(t); o.stop(t + d + 0.02);
+      o.connect(g).connect(to); o.start(t); o.stop(t + d + 0.02);
     },
     tone(f, ms, o) { audio.sweep(f, f, ms, o); },
     /* A soft bell: a note with a quick start and a long fade. */
     bell(f, { delay = 0, gain = 0.12, len = 350 } = {}) {
-      if (!ac) return; const t = ac.currentTime + delay / 1000 + 0.01;
-      for (const [k, v] of [[1, 1], [2, 0.3], [3, 0.08]]) { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = f * k; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain * v, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + len / 1000 / k); o.connect(g).connect(ac.destination); o.start(t); o.stop(t + len / 1000 + 0.05); }
+      if (!ac) return; const to = out(), t = ac.currentTime + delay / 1000 + 0.01;
+      for (const [k, v] of [[1, 1], [2, 0.3], [3, 0.08]]) { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = f * k; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain * v, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + len / 1000 / k); o.connect(g).connect(to); o.start(t); o.stop(t + len / 1000 + 0.05); }
     },
   };
 
@@ -459,7 +471,8 @@
         finally { ctl.abort(); spent += (performance.now() - t0) / scale; }
       }
     };
-    const go = async () => {
+    const go = async () => { if (ex.audio) audio.loud(true); try { return await rounds(); } finally { if (ex.audio) audio.loud(false); } };
+    const rounds = async () => {
       for (let i = 0; i < practice; i++) { on.progress({ practice: true, i, total: practice, level: 1 }); await once(1, true, i); }
       let level = stats.startLevel(ex.id), climbing = first || !!stats.of(ex.id).at(-1).climb, best = 1; const levels = [], times = []; let right = 0;
       /* Stretch rounds, in lessons only: two levels up. They never move the level or count in the scores. */

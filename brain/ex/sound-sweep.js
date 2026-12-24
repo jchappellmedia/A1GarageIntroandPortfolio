@@ -34,7 +34,7 @@
     trials: 20,
     measure: l => { const s = spec(l); return `Sounds of ${Math.round(s.ms)} ms, ${Math.round(s.gap)} ms apart`; },
     async trial(ctx) {
-      const s = spec(ctx.level), pair = [pick(['up', 'down']), pick(['up', 'down'])], base = pick([500, 1000, 2000]), half = 2 ** (s.span / 2);
+      const s = spec(ctx.level), pair = [pick(['up', 'down']), pick(['up', 'down'])], base = pick([700, 1200, 2000]), half = 2 ** (s.span / 2);
       await wake(ctx);
       ctx.say('Listen');
       ctx.stage.insertAdjacentHTML('beforeend', `<svg class="art" viewBox="0 8 400 162" aria-hidden="true">${HORN}<g class="heard">${plate(0)}${plate(1)}</g></svg><div class="answers${ctx.practice ? ' more' : ''}"></div>`);      // room kept for the answers, so nothing jumps

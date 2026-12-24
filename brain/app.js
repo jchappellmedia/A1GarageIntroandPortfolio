@@ -130,7 +130,7 @@
       return `<section class="band"><div class="wrap two"><div class="form"><h1>Settings</h1>
           ${check('calm', o.calm, 'Calm mode', 'No time limits, easier rounds, and no streak to lose.')}
           ${check('focus', o.focus, 'Focus on memory and awareness', 'Every lesson has two memory exercises, at least one awareness exercise, and something different.')}
-          ${check('sound', o.sound, 'Sound effects', 'Off by themselves during the evening.')}
+          ${check('sound', o.sound, 'Sound effects', 'Off by themselves during the evening.')}<button type="button" data-hear>Test the sound</button><p class="sub">You should hear one tone going up and one going down. If not, turn up the volume and turn off silent mode.</p>
           ${check('haptics', o.haptics, 'Vibration', 'A light buzz with each answer, on phones that support it.')}
           <label for="evening">Evening wind-down starts at</label><select id="evening">${G.EVENINGS.map(h => `<option value="${h}" ${o.evening === h ? 'selected' : ''}>${h ? `${h - 12} PM` : 'Never'}</option>`).join('')}</select><p class="sub">Until 6 AM the screen turns warm and dim, sounds stop, and breathing comes first.</p>
           <label for="length">Lesson length</label><select id="length">${[['short', 'Short'], ['standard', 'Standard'], ['long', 'Long']].map(([v, n]) => [v, `${n}, about ${SPAN[v]} minutes`]).map(([v, n]) => `<option value="${v}" ${o.length === v ? 'selected' : ''}>${n}</option>`).join('')}</select>
@@ -211,9 +211,9 @@
 
   /* How to play. New exercises wait for a tap; ones you know start by themselves after a breath. */
   const intro = (ex, { step = '', swap = false, auto = false } = {}) => new Promise(res => {
-    const mine = tour, l = Math.round(stats.startLevel(ex.id)), first = !stats.of(ex.id).length, brief = !first; auto = auto && brief && !calm() && !matchMedia('(prefers-reduced-motion: reduce)').matches; lock();
+    const mine = tour, l = Math.round(stats.startLevel(ex.id)), first = !stats.of(ex.id).length, brief = !first; auto = auto && brief && !ex.audio && !calm() && !matchMedia('(prefers-reduced-motion: reduce)').matches; lock();
     show(`<div class="card intro"><button type="button" class="x" data-close aria-label="Close">×</button><div class="meet">${icon(ex, 'big')}${mascot(first ? 'happy' : 'cheer')}</div><p class="tag">${step || skillName(ex.skill)}${first ? ', new' : ''}</p><h1 id="ptitle">${esc(ex.name)}</h1>${brief ? `<p class="lead">${esc(ex.blurb)}</p>` : `<ol>${ex.how.map(h => `<li>${esc(h)}</li>`).join('')}</ol>`}
-      <p class="hint">${first ? 'Two practice rounds first. They do not count.' : `Level ${l}: ${esc(ex.measure(l))}.`}${ex.keys && !auto ? `<span class="keys"> Keyboard: ${esc(ex.keys)}.</span>` : ''}${ex.audio ? ' Turn your sound on for this one.' : auto ? ' Starts by itself in a moment.' : ''}</p><div class="row"><button type="button" class="go ${auto ? 'fill' : ''}" id="begin">${first ? 'Try it' : 'Go'}</button>${swap ? '<button type="button" id="mute">Can’t listen now</button>' : ''}</div></div>`);
+      <p class="hint">${first ? 'Two practice rounds first. They do not count.' : `Level ${l}: ${esc(ex.measure(l))}.`}${ex.keys && !auto ? `<span class="keys"> Keyboard: ${esc(ex.keys)}.</span>` : ''}${ex.audio ? ' Turn your sound on for this one.' : auto ? ' Starts by itself in a moment.' : ''}</p><div class="row"><button type="button" class="go ${auto ? 'fill' : ''}" id="begin">${first ? 'Try it' : 'Go'}</button>${ex.audio ? '<button type="button" data-hear>Test the sound</button>' : ''}${swap ? '<button type="button" id="mute">Can’t listen now</button>' : ''}</div></div>`);
     let left = false; const go = v => { if (left || tour !== mine) return; left = true; res(v); };
     $('#begin').onclick = () => { if (locked) return; audio.unlock(); go('play'); }; if (swap) $('#mute').onclick = () => go('swap');
     $('#begin').focus();
@@ -382,7 +382,7 @@
   /* ---------- events ---------- */
   let noteTimer = 0;
   document.addEventListener('click', async e => {
-    const t = e.target.closest('[data-play],[data-lesson],[data-one],[data-calm],[data-talk],[data-well],[data-breathe],[data-wear],[data-check],[data-chest],[data-close],[data-skill],#awake,#freeze,#copy,#restore,#reset'); if (!t) return;
+    const t = e.target.closest('[data-play],[data-lesson],[data-one],[data-calm],[data-talk],[data-well],[data-breathe],[data-wear],[data-check],[data-chest],[data-close],[data-skill],[data-hear],#awake,#freeze,#copy,#restore,#reset'); if (!t) return;
     const note = m => { const n = $('#note'); n.textContent = m; clearTimeout(noteTimer); noteTimer = setTimeout(() => { if (n.isConnected) n.textContent = ''; }, 6000); };
     if (t.dataset.play) solo(byId(t.dataset.play));
     else if ('lesson' in t.dataset) lesson();
@@ -393,6 +393,7 @@
     else if ('breathe' in t.dataset) { if (!locked) breathe(+t.dataset.breathe); }
     else if (t.dataset.wear) { const w = t.dataset.wear; if (!G.owned().includes(w)) { if (G.buyWear(w)) fx('reward'); } else store.set({ wear: store.settings.wear === w ? '' : w }); $(`[data-wear=${w}]`)?.focus(); }
     else if ('check' in t.dataset) checkin();
+    else if ('hear' in t.dataset) audio.test();
     else if (t.id === 'awake') { awake = true; render(); }
     else if (t.dataset.chest) { const u = +t.dataset.chest; if (G.chests().has('e-chest-' + u)) return; openPlayer(); tour++; audio.unlock(); G.openChest(u); fx('chest'); show(chestCard('<button type="button" class="go" data-close>Continue</button>')); lock(); $('.go', player).focus(); }
     else if (t.id === 'freeze') { if (!locked) { lock(); if (G.buyFreeze()) fx('reward'); ($('#freeze:enabled') || $('main .go')).focus({ preventScroll: true }); } }

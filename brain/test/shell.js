@@ -136,6 +136,11 @@ const tests = {
     const p = await ctx.newPage(); await p.goto(url); await p.evaluate(() => localStorage.setItem('sixfold.v1', JSON.stringify({ owner: 'u1', settings: { calm: false, daily: 80, setAt: Date.now() - 1e5 }, sessions: [] })));
     await p.addInitScript(fakeClaude, { 'data/users/u1/prefs': { calm: true, daily: 20, setAt: Date.now() - 9e5 } }); await p.reload(); await p.waitForFunction(() => Brain.store.where === 'account'); assert.deepEqual(await p.evaluate(() => [Brain.store.settings.calm, Brain.store.settings.daily]), [false, 80]);
   },
+  async 'the sound test plays, and only a sound exercise overrides silent mode'(ctx) {
+    const p = await ctx.newPage(); await p.addInitScript(() => { window.__type = []; Object.defineProperty(navigator, 'audioSession', { value: { set type(v) { __type.push(v); } } }); }); await p.goto(url + '?test#about'); await p.evaluate(bot);
+    await p.evaluate(() => { window.__hz = []; const s = Brain.audio.sweep; Brain.audio.sweep = (...a) => { __hz.push(a[0]); s(...a); }; }); await p.click('[data-hear]'); assert.deepEqual(await p.evaluate(() => [__hz, Brain.audio.ready, __type]), [[600, 1400], true, ['playback']]);
+    await p.evaluate(() => location.hash = 'exercises'); await p.click('[data-play=sound-sweep]'); await p.waitForTimeout(450); await p.click('.intro [data-hear]'); assert.equal(await p.evaluate(() => __hz.length), 4); await p.click('#begin'); await p.waitForSelector('.table'); await p.waitForFunction(() => !document.querySelector('.table'), null, { timeout: 25000 }); assert.equal(await p.evaluate(() => __type.at(-1)), 'auto');
+  },
   async 'an unopened chest never hides today, and a finished week folds away'(ctx) {
     const p = await ctx.newPage(); await p.goto(url); const seed = n => p.evaluate(n => { Brain.store.reset(); Brain.store.import(JSON.stringify({ app: 'sixfold', sessions: [], events: Array.from({ length: n }, (_, i) => ({ id: `e-l-${n}-${i}`, kind: 'lesson', at: Date.now() - (n - 1 - i) * 864e5, day: Brain.addDays(Brain.dayKey(), i - n + 1), combo: 1 })) })); }, n);
     await seed(6); assert.match(await p.textContent('.past-days'), /6 days/); assert.match(await p.textContent('.owed'), /this week’s chest/); await p.click('.owed'); await p.waitForSelector('.party'); await p.reload();
