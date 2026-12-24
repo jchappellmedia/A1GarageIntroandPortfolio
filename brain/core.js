@@ -67,7 +67,8 @@
     return { id: e.id, kind: e.kind, at: e.at, day: /^\d{4}-\d\d-\d\d$/.test(e.day) ? e.day : dayKey(e.at), ...(e.kind === 'lesson' && { combo: num(e.combo) ? clamp(Math.round(e.combo), 0, 999) : 0 }),
       ...(e.kind === 'check' && { words: clamp(Math.round(e.words), 0, 12), speed: clamp(Math.round(e.speed), 0, 200), span: clamp(Math.round(e.span), 0, 16), slips: clamp(Math.round(e.slips), 0, 24) }) };
   };
-  const cleanSettings = s => {
+  /* `now` caps every stamp, so a clock that runs fast on one device cannot outrank a later change made here. */
+  const cleanSettings = (s, now = Date.now()) => {
     const o = { ...DEFAULTS };
     if (s && LENGTH[s.length]) o.length = s.length;
     if (s && typeof s.sound === 'boolean') o.sound = s.sound;
@@ -75,9 +76,10 @@
     for (const k of ['calm', 'focus', 'haptics']) if (s && typeof s[k] === 'boolean') o[k] = s[k];
     if (s && EVENINGS.includes(s.evening)) o.evening = s.evening;
     if (s && WEAR.includes(s.wear)) o.wear = s.wear;
-    if (s && num(s.setAt)) o.setAt = Math.min(s.setAt, Date.now());
+    if (s && s.times && typeof s.times === 'object') o.times = Object.fromEntries(Object.keys(DEFAULTS).filter(k => num(s.times[k])).map(k => [k, Math.min(s.times[k], now)]));
+    else if (s && num(s.setAt)) o.times = Object.fromEntries(Object.keys(DEFAULTS).filter(k => k in s).map(k => [k, Math.min(s.setAt, now)]));      // an earlier version kept one time for all settings
     // Clocks can be wrong: a reset from the future would swallow everything played after it.
-    if (s && num(s.resetAt)) { o.resetAt = Math.min(s.resetAt, Date.now()); o.resetSet = num(s.resetSet) ? Math.min(s.resetSet, Date.now()) : o.resetAt; }
+    if (s && num(s.resetAt)) { o.resetAt = Math.min(s.resetAt, now); o.resetSet = num(s.resetSet) ? Math.min(s.resetSet, now) : o.resetAt; }
     return o;
   };
   const past = s => { const now = Date.now(); if (s && s.at > now) { s.at = now; s.day = dayKey(now); } return s; };
@@ -109,10 +111,28 @@
 
   let queue = Promise.resolve();
   const push = (id, value) => { if (remote) queue = queue.then(() => remote.doc(id).set(value)).catch(() => { where = 'browser'; listeners.forEach(f => f()); }); };
-  let reading = false, readAt = 0;
-  const connect = async () => {
-    if (!window.claude || !window.claude.use || reading) return;
-    reading = true;
+  /* Each setting keeps the time it was changed, so the newest choice wins one by one. The latest erase or restore wins as a pair. */
+  const blend = (mine, theirs) => {
+    const t = mine.times || {}, u = theirs.times || {}, out = {}, times = {};
+    for (const k of Object.keys(DEFAULTS)) { const won = (t[k] || 0) > (u[k] || 0); out[k] = won ? mine[k] : theirs[k]; if (t[k] || u[k]) times[k] = Math.max(t[k] || 0, u[k] || 0); }
+    const erase = mine.resetSet > theirs.resetSet ? mine : theirs;
+    return { ...out, resetAt: erase.resetAt, resetSet: erase.resetSet, times };
+  };
+  /* This page may be out of date, so read the account's settings before writing over them. */
+  const pushPrefs = (at = Date.now()) => {
+    if (!remote) return;
+    const asked = at - 1;                                      // just before the change being saved, so that change wins
+    queue = queue.then(async () => {
+      const ref = remote.doc('prefs'), snap = await ref.get();
+      if (snap.metadata && snap.metadata.fromCache) throw new Error('no answer');
+      const was = JSON.stringify(cleanSettings(data.settings)); if (snap.exists) data.settings = blend(data.settings, cleanSettings(snap.data(), asked));
+      const now = JSON.stringify(cleanSettings(data.settings)); await ref.set(JSON.parse(now)); if (now !== was) changed();
+    }).catch(() => { where = 'browser'; listeners.forEach(f => f()); });
+  };
+  let syncing = null, readAt = 0;
+  const connect = () => syncing ||= read().finally(() => { syncing = null; });
+  const read = async () => {
+    if (!window.claude || !window.claude.use) return;
     try {
       const [db, user] = await Promise.all([window.claude.use('db'), window.claude.use('user')]);
       const id = db && user && await user.id();
@@ -122,23 +142,21 @@
       if (snap.metadata && snap.metadata.fromCache) return;       // not a real answer; stay local
       if (data.owner && data.owner !== id) data = { owner: id, settings: { ...DEFAULTS }, sessions: [], events: [] };
       data.owner = id;
-      const have = new Set(); let saved = null;
-      snap.docs.forEach(d => { if (d.id === 'prefs') saved = cleanSettings(d.data()); else { have.add(d.id); (d.id.startsWith('e-') ? data.events : data.sessions).push(d.data()); } });
-      // The settings changed last win, and so does the latest erase or restore, wherever each was made.
-      const mine = data.settings, newer = !saved || (mine.setAt || 0) > (saved.setAt || 0), erased = !saved || mine.resetSet > saved.resetSet, ahead = newer || erased, from = erased ? mine : saved;
-      if (saved) data.settings = { ...(newer ? mine : saved), resetAt: from.resetAt, resetSet: from.resetSet };
+      const have = new Set(); let saved = null, early = false;
+      snap.docs.forEach(d => { if (d.id === 'prefs') { const raw = d.data(); saved = cleanSettings(raw); early = [raw.resetAt, raw.resetSet, ...Object.values(raw.times || {})].some(v => v > Date.now()); } else { have.add(d.id); (d.id.startsWith('e-') ? data.events : data.sessions).push(d.data()); } });
+      if (saved) data.settings = cleanSettings(blend(data.settings, saved)); const ahead = !saved || early || JSON.stringify(data.settings) !== JSON.stringify(saved);
       tidy();
       remote = { doc: k => db.doc('data/users/' + id + '/' + k) };
-      where = 'account'; if (ahead) push('prefs', data.settings);
+      where = 'account'; if (ahead) pushPrefs();
       const all = [...data.sessions, ...data.events];
       all.filter(s => !have.has(s.id)).forEach(s => push(s.id, s));
       const keep = new Set(all.map(s => s.id));
       have.forEach(k => { if (!keep.has(k)) queue = queue.then(() => remote.doc(k).delete()).catch(() => {}); });
       readAt = Date.now(); changed();
-    } catch { /* stay local */ } finally { reading = false; }
+    } catch { /* stay local */ }
   };
   /* Another device may have played while this page sat open. */
-  const refresh = () => { if (remote && Date.now() - readAt > 20000) connect(); };
+  const refresh = () => { if (Date.now() - readAt > 20000) connect(); };
 
   const store = {
     get settings() { return data.settings; },
@@ -146,13 +164,13 @@
     get events() { return data.events; },
     get where() { return where; },
     onChange: f => listeners.add(f),
-    set(patch) { data.settings = cleanSettings({ ...data.settings, ...patch, setAt: Date.now() }); changed(); push('prefs', data.settings); },
+    set(patch) { const at = Date.now(); data.settings = cleanSettings({ ...data.settings, ...patch, times: { ...data.settings.times, ...Object.fromEntries(Object.keys(patch).map(k => [k, at])) } }); changed(); pushPrefs(at); },
     add(s) { data.sessions.push(s); const ok = changed(); push(s.id, s); return ok || !!remote; },
     log(kind, more = {}) { const at = Date.now(), e = { id: `e-${kind}-${at}-${Math.random().toString(36).slice(2, 7)}`, kind, at, day: dayKey(at), ...more }; data.events.push(e); const ok = changed(); push(e.id, e); return ok || !!remote; },
     reset() {
-      const ids = [...data.sessions, ...data.events].map(s => s.id);
-      data.sessions = []; data.events = []; data.settings = { ...data.settings, resetAt: Date.now(), resetSet: Date.now() };
-      changed(); push('prefs', data.settings);
+      const at = Date.now(), ids = [...data.sessions, ...data.events].map(s => s.id);
+      data.sessions = []; data.events = []; data.settings = { ...data.settings, resetAt: at, resetSet: at };
+      changed(); pushPrefs(at);
       if (remote) ids.forEach(k => { queue = queue.then(() => remote.doc(k).delete()).catch(() => {}); });
     },
     export: () => JSON.stringify({ app: 'sixfold', version: 2, sessions: data.sessions, events: data.events }),
@@ -164,9 +182,9 @@
       const known = new Set(data.events.map(e => e.id)), freshEv = (Array.isArray(o.events) ? o.events : []).map(cleanEvent).filter(e => e && !known.has(e.id));
       if (!fresh.length && !freshEv.length) return { added: 0 };
       // An import after a reset must bring old sessions back.
-      const oldest = [...fresh, ...freshEv].reduce((m, s) => Math.min(m, s.at), Infinity);
-      if (oldest <= data.settings.resetAt) { data.settings.resetAt = oldest - 1; data.settings.resetSet = Date.now(); }
-      data.sessions.push(...fresh); data.events.push(...freshEv); changed(); push('prefs', data.settings); [...fresh, ...freshEv].forEach(s => push(s.id, s));
+      const at = Date.now(), oldest = [...fresh, ...freshEv].reduce((m, s) => Math.min(m, s.at), Infinity);
+      if (oldest <= data.settings.resetAt) { data.settings.resetAt = oldest - 1; data.settings.resetSet = at; }
+      data.sessions.push(...fresh); data.events.push(...freshEv); changed(); pushPrefs(at); [...fresh, ...freshEv].forEach(s => push(s.id, s));
       return { added: fresh.length + freshEv.length };
     },
   };
@@ -472,6 +490,6 @@
   const LESSON_MS = { short: 58000, standard: 80000, long: 94000 };
   const lessonMs = () => LESSON_MS[data.settings.length];
 
-  const Brain = window.Brain = { makeCtx, fx, buzz, game, night, calm, FOCUS, lessonMs, SKILLS, MAX, exercises: list, byId, register, store, stats, audio, run, connect, refresh, testing, nextLevel, dayKey, addDays,
+  const Brain = window.Brain = { makeCtx, fx, buzz, game, night, calm, FOCUS, lessonMs, SKILLS, MAX, exercises: list, byId, register, store, stats, audio, run, connect, refresh, get syncing() { return syncing; }, testing, nextLevel, dayKey, addDays,
     util: { esc, clamp, lerp, geo, rand, int, pick, shuffle, sample, mean, median } };
 })();

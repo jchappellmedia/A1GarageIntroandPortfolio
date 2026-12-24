@@ -55,12 +55,13 @@
   const path = (unit, done, part, shut) => {
     let steps = []; for (let i = 0; i < G.LESSONS; i++) { steps.push({ n: unit * G.LESSONS + i }); if (i + 1 === G.CHEST_AFTER) steps.push({ chest: true }); }
     const flip = unit % 2 ? -1 : 1, opened = G.chests().has('e-chest-' + unit), ready = done >= unit * G.LESSONS + G.CHEST_AFTER;
-    /* Finished days fold away, so today is always near the top. An unopened chest stays. */
-    const here = steps.findIndex(s => s.n === done), cut = here < 0 ? 0 : Math.max(0, Math.min(here, ready && !opened ? G.CHEST_AFTER : 9)), hid = steps.slice(0, cut).filter(s => !s.chest).length; steps = steps.slice(cut);
+    /* Finished days fold away, so today is always near the top. */
+    const here = steps.findIndex(s => s.n === done), cut = here < 0 ? steps.length : here, hid = steps.slice(0, cut).filter(s => !s.chest).length; steps = steps.slice(cut);
+    const folded = hid ? `<p class="past-days">${sym('tick')}${plural(hid, 'day')} done this week</p>` : ''; if (!steps.length) return folded;
     const at = steps.map((_, i) => [160 + flip * SWAY[i + cut], 62 + i * STEP]);
     const line = at.map(([x, y], i) => i ? `C${at[i - 1][0]} ${y - STEP / 2} ${x} ${y - STEP / 2} ${x} ${y}` : `M${x} ${y}`).join('');
     const now = steps.findIndex(s => s.n === done), guide = now >= 0 ? now : ready ? steps.length - 1 : 0, [gx, gy] = at[guide];
-    return `${hid ? `<p class="past-days">${sym('tick')}${plural(hid, 'day')} done this week</p>` : ''}<div class="trail ${hid ? 'cut' : ''}" style="height:${steps.length * STEP + 24}px"><svg viewBox="0 0 320 ${steps.length * STEP + 24}" aria-hidden="true"><path d="${line}"/></svg><ol>${steps.map((s, i) => {
+    return `${folded}<div class="trail ${hid ? 'cut' : ''}" style="height:${steps.length * STEP + 24}px"><svg viewBox="0 0 320 ${steps.length * STEP + 24}" aria-hidden="true"><path d="${line}"/></svg><ol>${steps.map((s, i) => {
       const pos = `style="left:${at[i][0]}px;top:${at[i][1]}px"`;
       if (s.chest) return `<li ${pos}><button type="button" class="node chest ${opened ? 'open' : ready ? 'ready' : ''}" ${ready && !opened ? `data-chest="${unit}"` : 'disabled'} aria-label="${opened ? 'Chest, opened' : ready ? 'Open the chest' : `Chest, opens after day ${G.CHEST_AFTER}`}">${sym('chest')}</button></li>`;
       const last = s.n % G.LESSONS === G.LESSONS - 1, state = s.n < done ? 'past' : s.n === done ? 'now' : 'ahead', label = `Day ${s.n % G.LESSONS + 1}, ${P.day(s.n).title}`, wait = state === 'now' && shut;
@@ -76,7 +77,7 @@
         <button type="button" class="go" data-breathe="5">${sym('wind')}Breathe for 5 minutes</button><button type="button" data-well>What went well today</button><button type="button" data-one>One quiet exercise</button><button type="button" class="plain" id="awake">${G.today().done ? 'Show my path' : 'Show today’s lesson anyway'}</button></div></section>`;
     },
     path() {
-      const at = G.today(), d = P.day(at.n), done = at.total, unit = d.week, easy = calm(), run = stats.run(), day = G.day(), goal = store.settings.daily, race = G.race(), gems = G.gems(), part = G.parts().length, next = part ? stats.plan()[0] : null, full = run.held >= G.MAX_FREEZES, owed = G.waiting().filter(u => u < unit), shown = stats.days().size, rest = at.done && easy && !part;
+      const at = G.today(), d = P.day(at.n), done = at.total, unit = d.week, easy = calm(), run = stats.run(), day = G.day(), goal = store.settings.daily, race = G.race(), gems = G.gems(), part = G.parts().length, next = part ? stats.plan()[0] : null, full = run.held >= G.MAX_FREEZES, owed = G.waiting(), shown = stats.days().size, rest = at.done && easy && !part;
       const more = `<section><h2>Today’s quests</h2>${questList(G.quests())}</section>
           <section><h2>Your ${easy ? 'week' : 'streak'}</h2>${weekRow()}${easy ? '' : `<div class="shop"><span>${sym('ice')}</span><p><b>Streak freeze</b>Saves your streak on a day you miss. You have ${run.held} of ${G.MAX_FREEZES}.</p><button type="button" id="freeze" ${full || gems < G.FREEZE ? 'disabled' : ''}>${full ? 'Full' : `${sym('gem')}${G.FREEZE}`}</button></div>`}</section>
           <section><h2>Dress up Wrinkle</h2><p class="purse">You have ${plural(gems, 'gem')}.</p>${wardrobe(gems)}</section>
@@ -84,7 +85,7 @@
       return `<div class="learn">${!shown ? '' : easy ? `<ul class="stats one" aria-label="Your totals"><li>${sym('star')}<b>${shown}</b><span>${shown === 1 ? 'day trained' : 'days trained'}</span></li></ul>` : `<ul class="stats" aria-label="Your totals"><li>${sym('flame', run.n ? '' : 'off')}<b>${run.n}</b><span>day streak</span></li><li>${sym('gem')}<b>${gems}</b><span>gems</span></li><li>${sym('bolt')}<b>${G.xp()}</b><span>total XP</span></li></ul>`}<section class="road">
           <div class="unit"><div><p>Week ${unit + 1}, day ${d.dow + 1}: ${unitName(unit)}</p><h1>${at.done ? 'Today is done' : part ? 'Pick up where you left off' : d.title}</h1><p>${at.done ? `Tomorrow: ${P.day(at.n + 1).title}.` : part ? `${d.title}: ${part} of ${G.PARTS} done. Next: ${esc(next.name)}` : about()}</p></div>
             ${rest ? '' : `<button type="button" class="go" data-lesson>${part ? 'Continue' : at.done ? 'Bonus lesson' : 'Start'}</button>`}${at.done ? `<p class="tip"><b>Try it today</b>${d.tip}</p>` : ''}<div class="small">${rest ? '<button type="button" data-lesson>Bonus lesson</button>' : shown ? '<button type="button" data-one>One exercise</button>' : ''}<button type="button" data-calm>${sym('wind')}Calm break</button></div></div>
-          ${owed.length ? `<button type="button" class="owed" data-chest="${owed[0]}">${sym('chest')}Open your chest from week ${owed[0] + 1}</button>` : ''}
+          ${owed.length ? `<button type="button" class="owed" data-chest="${owed[0]}">${sym('chest')}${owed[0] === unit ? 'Open this week’s chest' : `Open your chest from week ${owed[0] + 1}`}</button>` : ''}
           ${shown && G.checkDue() ? `<button type="button" class="owed plain-card" data-check>${sym('eye')}<span>${G.checks().length ? 'Time for a check-in' : 'See where you are starting'}<small>A 5-minute check-in, whenever suits you</small></span></button>` : ''}
           ${path(unit, done, part, at.done)}
           <div class="later"><span>${sym('lock')}</span><p>Week ${unit + 2}<b>${unitName(unit + 1)}</b></p></div></section>
@@ -255,18 +256,21 @@
   /* Plays what is left of the current lesson, or only its next exercise. */
   const lesson = async (one = false) => {
     if (night() && !awake) one = true;
-    openPlayer(); audio.unlock(); const mine = ++tour, before = snapshot(), kept = G.parts(), combo = { now: 0, best: 0, right: 0 }, parts = [], day = Brain.dayKey(), queue = stats.plan(), bonus = G.today().done, today = P.day(G.today().n); let n = kept.length, mute = false;
+    openPlayer(); audio.unlock(); const mine = ++tour;
+    // Another device's lesson may be on its way in: give it a moment, so nothing is played twice.
+    if (Brain.syncing) { show('<div class="card party"><h1 id="ptitle">Getting your lesson</h1></div>'); await Promise.race([Brain.syncing, new Promise(r => setTimeout(r, 2000))]); if (tour !== mine) return; }
+    const before = snapshot(), kept = G.parts(), combo = { now: 0, best: 0, right: 0 }, parts = [], day = Brain.dayKey(), bonus = G.today().done, today = P.day(G.today().n); let n = kept.length, mute = false, left = stats.plan();
     while (n < G.PARTS) {
       // A lesson that runs past midnight finishes with the exercises it began with.
-      const done = [...kept, ...parts.map(p => p.s)].map(s => s.ex), left = Brain.dayKey() === day ? stats.plan() : queue.filter(e => !done.includes(e.id));
-      let ex = left[0]; const other = ex.audio && stats.instead(ex, [...done, ...left.map(e => e.id)]), step = `Exercise ${n + 1} of ${G.PARTS}`;
+      if (Brain.dayKey() === day) left = stats.plan();
+      const done = [...kept, ...parts.map(p => p.s)].map(s => s.ex); let ex = left[0] || stats.plan()[0]; const other = ex.audio && stats.instead(ex, [...done, ...left.map(e => e.id)]), step = `Exercise ${n + 1} of ${G.PARTS}`;
       if (mute && other) ex = other;
       const go = await intro(ex, { step, swap: !!ex.audio && !!other, auto: true });
       if (go === 'swap') { mute = true; ex = other; if (await intro(ex, { step }) !== 'play') return; }
       if (tour !== mine) return;
       let s; try { s = await play(ex, { ms: Brain.lessonMs(), bar: n / G.PARTS, span: 1 / G.PARTS, combo }); } catch (e) { return broke(ex, e); }
       if (tour !== mine) return;
-      parts.push({ s, ok: store.add(s) }); n++; if (one) break;
+      parts.push({ s, ok: store.add(s) }); n++; left = left.slice(1); if (one) break;
     }
     const whole = n >= G.PARTS, best = Math.max(combo.best, ...kept.map(s => s.combo || 0)), saved = (whole ? store.log('lesson', { combo: best, day }) : true) && parts.every(p => p.ok);
     const played = [...(whole ? kept : []), ...parts.map(p => p.s)], xp = played.reduce((m, s) => m + G.xpOf(s), 0) + (whole ? G.lessonXp({ combo: best }) : 0);
@@ -377,7 +381,7 @@
 
   /* ---------- events ---------- */
   let noteTimer = 0;
-  document.addEventListener('click', e => {
+  document.addEventListener('click', async e => {
     const t = e.target.closest('[data-play],[data-lesson],[data-one],[data-calm],[data-talk],[data-well],[data-breathe],[data-wear],[data-check],[data-chest],[data-close],[data-skill],#awake,#freeze,#copy,#restore,#reset'); if (!t) return;
     const note = m => { const n = $('#note'); n.textContent = m; clearTimeout(noteTimer); noteTimer = setTimeout(() => { if (n.isConnected) n.textContent = ''; }, 6000); };
     if (t.dataset.play) solo(byId(t.dataset.play));
@@ -395,7 +399,10 @@
     else if ('close' in t.dataset) { if (!locked) close(); }
     else if (t.dataset.skill) { e.preventDefault(); location.hash = 'exercises'; render(); $('#skill-' + t.dataset.skill).scrollIntoView(); }
     else if (t.id === 'copy') { const txt = store.export(); navigator.clipboard.writeText(txt).then(() => note('Backup copied. Paste it somewhere safe.'), () => { $('#back').open = true; $('#paste').value = txt; $('#paste').select(); note('Copying was blocked. The backup is in the box above: copy it from there.'); }); }
-    else if (t.id === 'restore') { const r = store.import($('#paste').value); if (!r.error) $('#paste').value = ''; note(r.error || (r.added ? `Restored ${plural(r.added, 'record')}.` : 'Everything in that backup is already here.')); }
+    else if (t.id === 'restore') {
+      // Read the account first: a backup has to land on top of an erase made on another device, not under it.
+      const text = $('#paste').value; t.disabled = true; await Promise.race([Brain.connect(), new Promise(ok => setTimeout(ok, 2000))]);
+      const r = store.import(text), box = $('#paste'); if (!box) return; box.value = r.error ? text : ''; $('#restore').disabled = false; note(r.error || (r.added ? `Restored ${plural(r.added, 'record')}.` : 'Everything in that backup is already here.')); }
     else if (t.id === 'reset') { if (t.dataset.sure) { store.reset(); note('All progress erased.'); } else { t.dataset.sure = 1; t.textContent = 'Erase all lessons and levels? Tap again'; setTimeout(() => { if (t.isConnected) { delete t.dataset.sure; t.textContent = 'Erase all progress'; } }, 4000); } }
   });
   document.addEventListener('change', e => { const t = e.target; if (t.id === 'daily') store.set({ daily: +t.value }); if (t.id === 'length') store.set({ length: t.value }); if (t.id === 'evening') store.set({ evening: +t.value }); if (['sound', 'haptics', 'calm', 'focus'].includes(t.id)) { store.set({ [t.id]: t.checked }); if (t.checked) { audio.unlock(); fx('right'); } } });

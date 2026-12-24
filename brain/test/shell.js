@@ -5,7 +5,7 @@ const server = http.createServer((q, r) => { const f = path.join(__dirname, '..'
 let url;
 const fakeClaude = seed => {                                         // stands in for claude.ai's page database
   const docs = window.__docs = new Map(Object.entries(seed));
-  const doc = p => ({ set: async v => { docs.set(p, JSON.parse(JSON.stringify(v))); }, delete: async () => { docs.delete(p); } });
+  const doc = p => ({ get: async () => ({ exists: docs.has(p), data: () => docs.get(p), metadata: { fromCache: false } }), set: async v => { docs.set(p, JSON.parse(JSON.stringify(v))); }, delete: async () => { docs.delete(p); } });
   const db = { doc, collection: c => ({ get: async () => ({ metadata: { fromCache: false }, docs: [...docs].filter(([k]) => k.startsWith(c + '/')).map(([k, v]) => ({ id: k.split('/').pop(), data: () => Object.freeze({ ...v }) })) }) }) };
   window.claude = { use: async n => n === 'db' ? db : n === 'user' ? { id: async () => 'u1' } : null };
 };
@@ -110,10 +110,36 @@ const tests = {
     assert.deepEqual(await p.evaluate(() => [Brain.game.today(), Brain.game.parts().length, new Set(Brain.store.sessions.map(s => s.ex)).size]), [{ n: 1, done: false, total: 1 }, 0, 5]); assert.doesNotMatch(await p.textContent('.unit'), /Today is done/);
   },
   async 'another device’s lesson and the newest settings arrive when the page is shown again'(ctx) {
-    const p = await ctx.newPage(); await p.clock.setFixedTime(new Date(2026, 5, 3, 10)); await p.goto(url); await p.evaluate(() => localStorage.setItem('sixfold.v1', JSON.stringify({ owner: 'u1', settings: { calm: false, setAt: Date.now() - 1000 }, sessions: [] })));
+    const p = await ctx.newPage(); await p.clock.setFixedTime(new Date(2026, 5, 3, 10)); await p.goto(url); await p.evaluate(() => localStorage.setItem('sixfold.v1', JSON.stringify({ owner: 'u1', settings: { calm: false, times: { calm: Date.now() - 1000 } }, sessions: [] })));
     await p.addInitScript(fakeClaude, { 'data/users/u1/prefs': { calm: true, daily: 80 } }); await p.reload(); await p.waitForFunction(() => Brain.store.where === 'account'); assert.equal(await p.evaluate(() => Brain.store.settings.calm), false);
     await p.evaluate(() => { const at = Date.now(); __docs.set('data/users/u1/e-lesson-9', { id: 'e-lesson-9', kind: 'lesson', at, day: Brain.dayKey(), combo: 1 }); }); await p.clock.setFixedTime(new Date(2026, 5, 3, 11));
     await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.waitForFunction(() => Brain.game.today().done); assert.match(await p.textContent('.unit'), /Today is done/);
+  },
+  async 'a page left open cannot undo an erase or settings made elsewhere, and a lesson waits for the account'(ctx) {
+    const p = await ctx.newPage(); await p.goto(url + '?test'); await p.addInitScript(fakeClaude, { 'data/users/u1/s-1': S('s-1', '2026-01-02', 5), 'data/users/u1/prefs': { calm: true } }); await p.reload(); await p.waitForFunction(() => Brain.store.sessions.length === 1);
+    await p.evaluate(() => { const t = Date.now(); __docs.delete('data/users/u1/s-1'); __docs.set('data/users/u1/prefs', { calm: false, length: 'long', resetAt: t, resetSet: t, times: { calm: t, length: t } }); Brain.store.set({ sound: false }); }); await p.waitForTimeout(100);
+    assert.deepEqual(await p.evaluate(() => { const o = __docs.get('data/users/u1/prefs'), s = Brain.store; return [o.calm, o.length, o.sound, o.resetAt > 0, s.settings.calm, s.sessions.length]; }), [false, 'long', false, true, false, 0]);
+    await p.evaluate(() => Brain.connect()); assert(!await p.evaluate(() => __docs.has('data/users/u1/s-1')));
+    await p.evaluate(async () => { const at = Date.now(); Brain.stats.plan().slice(0, 3).forEach((e, i) => __docs.set('data/users/u1/s-far' + i, { id: 's-far' + i, ex: e.id, at: at + i, day: Brain.dayKey(), level: 3, best: 3, acc: 1, trials: 5, ms: 1, lesson: true })); Brain.connect(); document.querySelector('.unit .go').click(); });
+    await p.waitForSelector('.intro >> text=Exercise 4 of 5');
+  },
+  async 'a fast clock elsewhere, or an erase not seen yet, cannot swallow a restore'(ctx) {
+    const p = await ctx.newPage(); await p.goto(url); await p.addInitScript(fakeClaude, { 'data/users/u1/prefs': { daily: 80, resetAt: Date.now() + 36e5, resetSet: Date.now() + 36e5, times: { daily: Date.now() + 36e5 } } }); await p.reload(); await p.waitForFunction(() => Brain.store.where === 'account'); await p.waitForTimeout(100);
+    assert(await p.evaluate(() => __docs.get('data/users/u1/prefs').resetSet <= Date.now()));
+    const backup = JSON.stringify({ app: 'sixfold', sessions: [S('s-old', '2026-01-02', 5)] }), restore = async () => { await p.evaluate(() => location.hash = 'about'); await p.click('#back summary'); await p.fill('#paste', backup); await p.click('#restore'); await p.waitForFunction(() => /Restored 1/.test(document.querySelector('#note').textContent)); await p.waitForTimeout(150); return p.evaluate(() => Brain.store.sessions.map(s => s.id)); };
+    await p.evaluate(() => { const f = Date.now() + 36e5; __docs.set('data/users/u1/prefs', { ...__docs.get('data/users/u1/prefs'), resetAt: f, resetSet: f, times: { daily: f } }); Brain.store.set({ daily: 40 }); }); await p.waitForTimeout(100); assert.equal(await p.evaluate(() => Brain.store.settings.daily), 40);
+    assert.deepEqual(await restore(), ['s-old']);
+    await p.reload(); await p.waitForFunction(() => Brain.store.where === 'account'); await p.waitForTimeout(100); await p.evaluate(() => { const t = Date.now(); [...__docs.keys()].filter(k => /s-/.test(k)).forEach(k => __docs.delete(k)); __docs.set('data/users/u1/prefs', { daily: 40, resetAt: t, resetSet: t, times: {} }); });
+    assert.deepEqual(await restore(), ['s-old']);
+  },
+  async 'settings changed in the earlier version keep their place'(ctx) {
+    const p = await ctx.newPage(); await p.goto(url); await p.evaluate(() => localStorage.setItem('sixfold.v1', JSON.stringify({ owner: 'u1', settings: { calm: false, daily: 80, setAt: Date.now() - 1e5 }, sessions: [] })));
+    await p.addInitScript(fakeClaude, { 'data/users/u1/prefs': { calm: true, daily: 20, setAt: Date.now() - 9e5 } }); await p.reload(); await p.waitForFunction(() => Brain.store.where === 'account'); assert.deepEqual(await p.evaluate(() => [Brain.store.settings.calm, Brain.store.settings.daily]), [false, 80]);
+  },
+  async 'an unopened chest never hides today, and a finished week folds away'(ctx) {
+    const p = await ctx.newPage(); await p.goto(url); const seed = n => p.evaluate(n => { Brain.store.reset(); Brain.store.import(JSON.stringify({ app: 'sixfold', sessions: [], events: Array.from({ length: n }, (_, i) => ({ id: `e-l-${n}-${i}`, kind: 'lesson', at: Date.now() - (n - 1 - i) * 864e5, day: Brain.addDays(Brain.dayKey(), i - n + 1), combo: 1 })) })); }, n);
+    await seed(6); assert.match(await p.textContent('.past-days'), /6 days/); assert.match(await p.textContent('.owed'), /this week’s chest/); await p.click('.owed'); await p.waitForSelector('.party'); await p.reload();
+    await seed(7); assert.match(await p.textContent('.past-days'), /7 days/); assert.equal(await p.locator('.trail').count(), 0);
   },
   async 'declining sound never repeats an exercise, and practice alone shows no gain'(ctx) {
     const p = await ctx.newPage(); await p.goto(url);
