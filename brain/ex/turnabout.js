@@ -1,7 +1,7 @@
 /* Navigation: find the figure that has only been turned; the others are mirror images. */
 (() => {
   const { lerp, int, pick, rand, shuffle } = Brain.util;
-  const spec = l => ({ cells: Math.round(lerp(l, 4, 9)), angle: Math.round(lerp(l, 50, 180) / 5) * 5, options: l < 6 ? 2 : 3, limit: l < 8 ? 0 : Math.round(lerp(l, 18, 6) * 2) * 500, dot: l < 11 });
+  const spec = l => ({ cells: Math.round(lerp(l, 4, 9)), angle: Math.round(lerp(l, 50, 180) / 5) * 5, options: l < 6 ? 2 : 3, limit: l < 8 || Brain.calm() ? 0 : Math.round(lerp(l, 18, 6) * 2) * 500, dot: l < 11 });
   /* ---- figures are joined squares that never equal their own mirror image ---- */
   const tidy = a => { const x = Math.min(...a.map(c => c[0])), y = Math.min(...a.map(c => c[1])); return a.map(c => (c[0] - x) + ',' + (c[1] - y)).sort().join(' '); };
   const spin = a => a.map(([x, y]) => [-y, x]), flip = a => a.map(([x, y]) => [-x, y]);

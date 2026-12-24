@@ -1,7 +1,7 @@
 /* Intelligence: sort a card by color, shape or number while the rule in force keeps changing. */
 (() => {
   const { lerp, geo, pick, shuffle } = Brain.util;
-  const spec = l => ({ rules: l < 4 ? ['color', 'shape'] : ['color', 'shape', 'number'], swap: lerp(l, 0.15, 0.5), limit: geo(l, 7000, 1200), cue: geo(l, 1300, 550), hide: l >= 9 });
+  const spec = l => ({ rules: l < 4 ? ['color', 'shape'] : ['color', 'shape', 'number'], swap: lerp(l, 0.15, 0.5), limit: Brain.calm() ? 0 : geo(l, 7000, 1200), cue: geo(l, 1300, 550), hide: l >= 9 });
   const COLOURS = ['coral', 'blue', 'plum', 'gold'], SHAPES = ['circle', 'square', 'triangle', 'star'], COUNTS = ['one', 'two', 'three', 'four'], INK = '#2b0f1c';
   const HEX = ['#f2705a', '#2f49dd', '#8a1c50', '#eeb020'];
   // Every color also has a pattern of its own: plain, stripes, spots, grid.
@@ -28,7 +28,7 @@
     keys: 'Number keys 1 to 4',
     icon: '<rect x="7" y="6" width="18" height="24" rx="4"/><rect x="24" y="19" width="17" height="23" rx="4"/><path d="M31 6c6 0 9 3 9 8M36 11l4 4 4-4"/><circle cx="16" cy="18" r="4"/>',
     trials: 28,
-    measure: l => { const s = spec(l); return `${s.rules.length} rules, a change about every ${Math.round(1 / s.swap)} cards, ${(s.limit / 1000).toFixed(1)} seconds each${s.hide ? ', rule shown only when it changes' : ''}`; },
+    measure: l => { const s = spec(l); return `${s.rules.length} rules, a change about every ${Math.round(1 / s.swap)} cards${s.limit ? `, ${(s.limit / 1000).toFixed(1)} seconds each` : ''}${s.hide ? ', rule shown only when it changes' : ''}`; },
     async trial(ctx) {
       const s = spec(ctx.level), m = ctx.memo;
       if (!m.piles) { const a = shuffle([0, 1, 2, 3]), b = shuffle([0, 1, 2, 3]); m.piles = [0, 1, 2, 3].map(i => ({ color: a[i], shape: b[i], number: i })); }

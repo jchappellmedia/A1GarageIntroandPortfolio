@@ -15,6 +15,9 @@
     { id: 'navigation', name: 'Navigation', about: 'Keeping your bearings and turning things in your mind.' },
   ];
   const MAX = 20;
+  /* What a lesson leans on when the focus setting is on. */
+  const FOCUS = { memory: ['path-back', 'echo-cards', 'name-faces', 'what-changed'], awareness: ['look-around', 'side-glance', 'flock', 'way-home'] };
+  const QUIET = ['path-back', 'name-faces', 'next-shape', 'turnabout', 'look-around', 'what-changed'];         // unhurried enough for the evening
   const LENGTH = { short: 0.6, standard: 1, long: 1.5 };
   const list = [];
   const byId = id => list.find(e => e.id === id);
@@ -43,36 +46,63 @@
   /* ---------- saved progress ----------
      Always in this browser. On claude.ai, also in the viewer's private area of the page's database. */
   const KEY = 'sixfold.v1';
-  const DEFAULTS = { length: 'standard', sound: true, goal: 4, resetAt: 0 };
+  const DEFAULTS = { length: 'standard', sound: true, haptics: true, daily: 20, calm: true, evening: 21, focus: true, wear: '', resetAt: 0, resetSet: 0 };
+  const DAILY = [20, 40, 80, 120];                                // XP a day to choose from
+  const EVENINGS = [0, 19, 20, 21, 22, 23], WEAR = ['glasses', 'scarf', 'cap', 'party'];
   const listeners = new Set();
-  let data = { owner: null, settings: { ...DEFAULTS }, sessions: [] };
+  let data = { owner: null, settings: { ...DEFAULTS }, sessions: [], events: [] };
   let remote = null, where = 'browser';
   const num = v => typeof v === 'number' && isFinite(v);
   const cleanSession = s => {
     if (!s || typeof s.id !== 'string' || !/^[\w-]{1,60}$/.test(s.id) || typeof s.ex !== 'string' || !num(s.at) || !num(s.level) || !num(s.acc)) return null;
     return { id: s.id, ex: s.ex, at: s.at, day: /^\d{4}-\d\d-\d\d$/.test(s.day) ? s.day : dayKey(s.at), level: clamp(s.level, 1, MAX),
-      best: num(s.best) ? clamp(s.best, 1, MAX) : clamp(s.level, 1, MAX), acc: clamp(s.acc, 0, 1), trials: num(s.trials) ? s.trials : 0, ms: num(s.ms) ? s.ms : 0 };
+      best: num(s.best) ? clamp(s.best, 1, MAX) : clamp(s.level, 1, MAX), acc: clamp(s.acc, 0, 1), trials: num(s.trials) ? s.trials : 0, ms: num(s.ms) ? s.ms : 0,
+      ...(num(s.next) && { next: clamp(s.next, 1, MAX) }), ...(s.climb === true && { climb: true }), ...(s.lesson === true && { lesson: true }), ...(num(s.combo) && { combo: clamp(Math.round(s.combo), 0, 999) }) };
+  };
+  /* Everything else that happened: a finished lesson, an opened chest, a bought streak freeze.
+     XP, gems, streaks and quests are all worked out from these and the sessions, so two devices merge cleanly. */
+  const cleanEvent = e => {
+    if (!e || typeof e.id !== 'string' || !/^e-[\w-]{1,60}$/.test(e.id) || !['lesson', 'chest', 'freeze', 'breathe', 'wear'].includes(e.kind) || !num(e.at)) return null;
+    return { id: e.id, kind: e.kind, at: e.at, day: /^\d{4}-\d\d-\d\d$/.test(e.day) ? e.day : dayKey(e.at), ...(e.kind === 'lesson' && { combo: num(e.combo) ? clamp(Math.round(e.combo), 0, 999) : 0 }) };
   };
   const cleanSettings = s => {
     const o = { ...DEFAULTS };
     if (s && LENGTH[s.length]) o.length = s.length;
     if (s && typeof s.sound === 'boolean') o.sound = s.sound;
-    if (s && num(s.goal)) o.goal = clamp(Math.round(s.goal), 1, 7);
-    if (s && num(s.resetAt)) o.resetAt = s.resetAt;
+    if (s && DAILY.includes(s.daily)) o.daily = s.daily;
+    for (const k of ['calm', 'focus', 'haptics']) if (s && typeof s[k] === 'boolean') o[k] = s[k];
+    if (s && EVENINGS.includes(s.evening)) o.evening = s.evening;
+    if (s && WEAR.includes(s.wear)) o.wear = s.wear;
+    // Clocks can be wrong: a reset from the future would swallow everything played after it.
+    if (s && num(s.resetAt)) { o.resetAt = Math.min(s.resetAt, Date.now()); o.resetSet = num(s.resetSet) ? Math.min(s.resetSet, Date.now()) : o.resetAt; }
     return o;
   };
+  const past = s => { const now = Date.now(); if (s && s.at > now) { s.at = now; s.day = dayKey(now); } return s; };
   const tidy = () => {
     const seen = new Map();
-    for (const raw of data.sessions) { const s = cleanSession(raw); if (s && s.at > data.settings.resetAt) seen.set(s.id, s); }
+    for (const raw of data.sessions) { const s = past(cleanSession(raw)); if (s && s.at > data.settings.resetAt) seen.set(s.id, s); }
     data.sessions = [...seen.values()].sort((a, b) => a.at - b.at);
+    const ev = new Map();
+    for (const raw of data.events) { const e = past(cleanEvent(raw)); if (e && e.at > data.settings.resetAt) ev.set(e.id, e); }
+    data.events = [...ev.values()].sort((a, b) => a.at - b.at);
   };
   const saveLocal = () => { try { localStorage.setItem(KEY, JSON.stringify(data)); return true; } catch { return false; } };
   const changed = () => { tidy(); const ok = saveLocal(); listeners.forEach(f => f()); return ok; };
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) || 'null');
-    if (raw) data = { owner: raw.owner || null, settings: cleanSettings(raw.settings), sessions: Array.isArray(raw.sessions) ? raw.sessions : [] };
+    if (raw) data = { owner: raw.owner || null, settings: cleanSettings(raw.settings), sessions: Array.isArray(raw.sessions) ? raw.sessions : [], events: Array.isArray(raw.events) ? raw.events : [] };
     tidy();
   } catch { /* storage blocked or damaged: start empty */ }
+
+  /* Another tab saved something: take in what it has, so neither overwrites the other. */
+  addEventListener('storage', e => {
+    if (e.key !== KEY || !e.newValue) return;
+    try {
+      const raw = JSON.parse(e.newValue); if (data.owner && raw.owner !== data.owner) return;
+      data = { owner: raw.owner || null, settings: cleanSettings(raw.settings), sessions: [...data.sessions, ...raw.sessions], events: [...data.events, ...raw.events] };
+      tidy(); listeners.forEach(f => f());
+    } catch { /* not ours */ }
+  });
 
   let queue = Promise.resolve();
   const push = (id, value) => { if (remote) queue = queue.then(() => remote.doc(id).set(value)).catch(() => { where = 'browser'; listeners.forEach(f => f()); }); };
@@ -85,16 +115,19 @@
       const col = db.collection('data/users/' + id);
       const snap = await col.get();
       if (snap.metadata && snap.metadata.fromCache) return;       // not a real answer; stay local
-      if (data.owner && data.owner !== id) data = { owner: id, settings: { ...DEFAULTS }, sessions: [] };
+      if (data.owner && data.owner !== id) data = { owner: id, settings: { ...DEFAULTS }, sessions: [], events: [] };
       data.owner = id;
       const have = new Set(); let saved = null;
-      snap.docs.forEach(d => { if (d.id === 'prefs') saved = cleanSettings(d.data()); else { have.add(d.id); data.sessions.push(d.data()); } });
-      if (saved) data.settings = { ...saved, resetAt: Math.max(saved.resetAt, data.settings.resetAt) };
+      snap.docs.forEach(d => { if (d.id === 'prefs') saved = cleanSettings(d.data()); else { have.add(d.id); (d.id.startsWith('e-') ? data.events : data.sessions).push(d.data()); } });
+      // The account's settings win, but the latest erase or restore wins wherever it was made.
+      const mine = data.settings, ahead = !saved || mine.resetSet > saved.resetSet;
+      if (saved) data.settings = ahead ? { ...saved, resetAt: mine.resetAt, resetSet: mine.resetSet } : saved;
       tidy();
       remote = { doc: k => db.doc('data/users/' + id + '/' + k) };
-      where = 'account';
-      data.sessions.filter(s => !have.has(s.id)).forEach(s => push(s.id, s));
-      const keep = new Set(data.sessions.map(s => s.id));
+      where = 'account'; if (ahead) push('prefs', data.settings);
+      const all = [...data.sessions, ...data.events];
+      all.filter(s => !have.has(s.id)).forEach(s => push(s.id, s));
+      const keep = new Set(all.map(s => s.id));
       have.forEach(k => { if (!keep.has(k)) queue = queue.then(() => remote.doc(k).delete()).catch(() => {}); });
       changed();
     } catch { /* stay local */ }
@@ -103,28 +136,31 @@
   const store = {
     get settings() { return data.settings; },
     get sessions() { return data.sessions; },
+    get events() { return data.events; },
     get where() { return where; },
     onChange: f => listeners.add(f),
     set(patch) { data.settings = cleanSettings({ ...data.settings, ...patch }); changed(); push('prefs', data.settings); },
     add(s) { data.sessions.push(s); const ok = changed(); push(s.id, s); return ok || !!remote; },
+    log(kind, more = {}) { const at = Date.now(), e = { id: `e-${kind}-${at}-${Math.random().toString(36).slice(2, 7)}`, kind, at, day: dayKey(at), ...more }; data.events.push(e); const ok = changed(); push(e.id, e); return ok || !!remote; },
     reset() {
-      const ids = data.sessions.map(s => s.id);
-      data.sessions = []; data.settings = { ...data.settings, resetAt: Date.now() };
+      const ids = [...data.sessions, ...data.events].map(s => s.id);
+      data.sessions = []; data.events = []; data.settings = { ...data.settings, resetAt: Date.now(), resetSet: Date.now() };
       changed(); push('prefs', data.settings);
       if (remote) ids.forEach(k => { queue = queue.then(() => remote.doc(k).delete()).catch(() => {}); });
     },
-    export: () => JSON.stringify({ app: 'sixfold', version: 1, sessions: data.sessions }),
+    export: () => JSON.stringify({ app: 'sixfold', version: 2, sessions: data.sessions, events: data.events }),
     import(text) {
       let o; try { o = JSON.parse(text); } catch { return { error: 'That is not a Sixfold backup. Paste the whole text you copied.' }; }
       if (!o || o.app !== 'sixfold' || !Array.isArray(o.sessions)) return { error: 'That is not a Sixfold backup. Paste the whole text you copied.' };
       const have = new Set(data.sessions.map(s => s.id));
       const fresh = o.sessions.map(cleanSession).filter(s => s && !have.has(s.id));
-      if (!fresh.length) return { added: 0 };
+      const known = new Set(data.events.map(e => e.id)), freshEv = (Array.isArray(o.events) ? o.events : []).map(cleanEvent).filter(e => e && !known.has(e.id));
+      if (!fresh.length && !freshEv.length) return { added: 0 };
       // An import after a reset must bring old sessions back.
-      const oldest = Math.min(...fresh.map(s => s.at));
-      if (oldest <= data.settings.resetAt) data.settings.resetAt = oldest - 1;
-      data.sessions.push(...fresh); changed(); push('prefs', data.settings); fresh.forEach(s => push(s.id, s));
-      return { added: fresh.length };
+      const oldest = [...fresh, ...freshEv].reduce((m, s) => Math.min(m, s.at), Infinity);
+      if (oldest <= data.settings.resetAt) { data.settings.resetAt = oldest - 1; data.settings.resetSet = Date.now(); }
+      data.sessions.push(...fresh); data.events.push(...freshEv); changed(); push('prefs', data.settings); [...fresh, ...freshEv].forEach(s => push(s.id, s));
+      return { added: fresh.length + freshEv.length };
     },
   };
 
@@ -133,22 +169,89 @@
     of: id => data.sessions.filter(s => s.ex === id),
     level(id) { const a = stats.of(id).slice(-3); return a.length ? mean(a.map(s => s.level)) : null; },
     skill(id) { const a = list.filter(e => e.skill === id).map(e => stats.level(e.id)).filter(v => v !== null); return a.length ? mean(a) : null; },
-    days: () => new Set(data.sessions.map(s => s.day)),
-    streak() { const d = stats.days(); let k = dayKey(), n = 0; if (!d.has(k)) k = addDays(k, -1); while (d.has(k)) { n++; k = addDays(k, -1); } return n; },
-    week() { const t = dayKey(), wd = (new Date().getDay() + 6) % 7, d = stats.days(); return Array.from({ length: 7 }, (_, i) => { const key = addDays(t, i - wd); return { key, done: d.has(key), today: key === t, future: key > t }; }); },
-    startLevel(id) { const a = stats.of(id); return a.length ? clamp(Math.floor(a[a.length - 1].level) - 1, 1, MAX) : 1; },
-    /* Four exercises from the four skills trained longest ago. Uses only days before today, so the list holds still all day. */
-    workout() {
-      const today = dayKey(), past = data.sessions.filter(s => s.day < today);
-      const last = f => past.reduce((m, s) => f(s) && s.at > m ? s.at : m, 0), count = id => past.filter(s => s.ex === id).length;
-      const turn = Math.floor(Date.parse(today + 'T12:00:00Z') / 864e5);
-      const done = new Set(data.sessions.filter(s => s.day === today).map(s => s.ex));
-      return SKILLS.map((s, i) => ({ s, t: last(x => byId(x.ex)?.skill === s.id), o: (i + turn) % SKILLS.length }))
-        .sort((a, b) => a.t - b.t || a.o - b.o).slice(0, 4)
-        .map(({ s }) => list.filter(e => e.skill === s.id).sort((a, b) => count(a.id) - count(b.id) || last(x => x.ex === a.id) - last(x => x.ex === b.id))[0])
-        .filter(Boolean).map(ex => ({ ex, done: done.has(ex.id) }));
+    days: () => new Set([...data.sessions, ...data.events.filter(e => e.kind === 'breathe')].map(s => s.day)),      // a breathing break counts as showing up
+    streak: () => stats.run().n,
+    week() { const t = dayKey(), wd = (new Date().getDay() + 6) % 7, d = stats.days(), ice = stats.run().frozen; return Array.from({ length: 7 }, (_, i) => { const key = addDays(t, i - wd); return { key, done: d.has(key), ice: ice.has(key), today: key === t, future: key > t }; }); },
+    startLevel(id) { const l = stats.of(id).at(-1); return !l ? 1 : l.next ?? clamp(Math.floor(l.level) - 1, 1, MAX); },
+    /* What is left of the current lesson. With the focus setting on, every lesson has one memory exercise, one awareness
+       exercise and one from the rest. Otherwise it takes the skills trained longest ago. */
+    plan() {
+      const a = data.sessions, part = game.parts().map(s => s.ex), left = PARTS - part.length;
+      const last = f => a.reduce((m, s) => f(s) && s.at > m ? s.at : m, 0), count = id => a.filter(s => s.ex === id).length;
+      const order = es => [...es].sort((x, y) => last(z => z.ex === x.id) - last(z => z.ex === y.id) || count(x.id) - count(y.id));
+      const pool = night() ? list.filter(e => QUIET.includes(e.id)) : list, out = [];
+      const groups = data.settings.focus ? [e => FOCUS.memory.includes(e.id), e => FOCUS.awareness.includes(e.id), e => !Object.values(FOCUS).flat().includes(e.id)]
+        : SKILLS.map((s, i) => ({ s, t: last(x => byId(x.ex)?.skill === s.id), i })).sort((x, y) => x.t - y.t || x.i - y.i).map(({ s }) => e => e.skill === s.id);
+      for (const g of groups) if (out.length < left && !part.some(id => g(byId(id)))) { const e = order(pool.filter(g))[0]; if (e) out.push(e); }
+      for (const e of order(pool)) if (out.length < left && !out.includes(e) && !part.includes(e.id)) out.push(e);
+      return out;
+    },
+    /* Walks day by day from the first training day. A missed day uses up a freeze if one is held. Today never breaks a streak. */
+    run() {
+      const d = stats.days(), today = dayKey(), buys = data.events.filter(e => e.kind === 'freeze'), frozen = new Set();
+      let n = 0, held = 0, best = 0; const first = [...d, ...buys.map(e => e.day)].sort()[0];
+      if (first) for (let k = first; k <= today; k = addDays(k, 1)) {
+        held = Math.min(MAX_FREEZES, held + buys.filter(e => e.day === k).length);
+        if (d.has(k)) n++; else if (k < today && n) { if (held) { held--; frozen.add(k); } else n = 0; }
+        best = Math.max(best, n);
+      }
+      return { n, held, frozen, best };
     },
   };
+
+  /* ---------- XP, gems, quests and badges, all worked out from the record ---------- */
+  const LESSONS = 5, PARTS = 3, WEAR_PRICE = 40, CHEST_AFTER = 3, FREEZE = 50, MAX_FREEZES = 2;      // five lessons to a unit, a chest after the third
+  const PAY = { lesson: 5, quest: 10, chest: 20 };
+  const QUESTS = [
+    { id: 'one', name: 'Finish a lesson', goal: 1, of: d => d.lessons },
+    { id: 'xp', name: 'Earn 30 XP', goal: 30, of: d => d.xp },
+    { id: 'skills', name: 'Train 3 different skills', goal: 3, of: d => d.skills },
+    { id: 'breathe', name: 'Take a breathing break', goal: 1, of: d => d.breaths },
+    { id: 'aware', name: 'Play an awareness exercise', goal: 1, of: d => d.aware },
+  ];
+  const xpOf = s => Math.round((s.lesson ? 10 : 20) * s.acc);            // up to 10 XP in a lesson, 20 for a full solo session
+  const lessonXp = e => 10 + (e.combo >= 8 ? 5 : 0);                     // for finishing, and for a run of eight
+  const game = {
+    LESSONS, PARTS, WEAR, WEAR_PRICE, EVENINGS, CHEST_AFTER, FREEZE, MAX_FREEZES, DAILY, PAY, xpOf, lessonXp,
+    lessons: () => data.events.filter(e => e.kind === 'lesson').length,
+    chests: () => new Set(data.events.filter(e => e.kind === 'chest').map(e => e.id)),
+    day(key = dayKey()) {
+      const s = data.sessions.filter(x => x.day === key), l = data.events.filter(e => e.kind === 'lesson' && e.day === key);
+      return { lessons: l.length, xp: s.reduce((n, x) => n + xpOf(x), 0) + l.reduce((n, e) => n + lessonXp(e), 0), skills: new Set(s.map(x => byId(x.ex)?.skill)).size, combo: l.reduce((m, e) => Math.max(m, e.combo), 0), aware: s.filter(x => FOCUS.awareness.includes(x.ex)).length, breaths: data.events.filter(e => e.kind === 'breathe' && e.day === key).length };
+    },
+    quests(key = dayKey()) {
+      const n = Math.floor(Date.parse(key + 'T12:00:00Z') / 864e5), d = game.day(key);
+      return [QUESTS[0], QUESTS[1 + n % 2], QUESTS[3 + n % 2]].map(q => ({ id: q.id, name: q.name, goal: q.goal, have: Math.min(q.goal, q.of(d)), done: q.of(d) >= q.goal }));
+    },
+    xp: () => data.sessions.reduce((n, s) => n + xpOf(s), 0) + data.events.reduce((n, e) => n + (e.kind === 'lesson' ? lessonXp(e) : 0), 0),
+    gems() {
+      const quests = [...stats.days()].reduce((n, k) => n + game.quests(k).filter(q => q.done).length, 0);
+      // Two devices can each spend the same gems before they sync, so never show less than none.
+      return Math.max(0, data.events.reduce((n, e) => n + (e.kind === 'lesson' ? PAY.lesson : e.kind === 'freeze' ? -FREEZE : 0), 0) - game.owned().length * WEAR_PRICE + game.chests().size * PAY.chest + quests * PAY.quest);
+    },
+    /* XP so far this week against the same days last week: the only rival is you. */
+    race() { const w = stats.week(), sum = back => w.filter(d => !d.future).reduce((n, d) => n + game.day(addDays(d.key, -back)).xp, 0); return { now: sum(0), before: sum(7) }; },
+    openChest(unit) { if (game.lessons() >= unit * LESSONS + CHEST_AFTER && !game.chests().has('e-chest-' + unit)) store.log('chest', { id: 'e-chest-' + unit }); },
+    owned: () => WEAR.filter(w => data.events.some(e => e.id === 'e-wear-' + w)),
+    buyWear(w) { if (!WEAR.includes(w) || game.owned().includes(w) || game.gems() < WEAR_PRICE) return false; store.log('wear', { id: 'e-wear-' + w }); store.set({ wear: w }); return true; },
+    /* Exercises finished since the last whole lesson. A lesson left halfway picks up from here. */
+    parts() { const last = data.events.reduce((m, e) => e.kind === 'lesson' ? Math.max(m, e.at) : m, 0); return data.sessions.filter(s => s.lesson && s.at > last && byId(s.ex)).slice(-(PARTS - 1)); },
+    /* Chests that were earned but never opened, oldest first. */
+    waiting() { const have = game.chests(), n = Math.floor((game.lessons() - CHEST_AFTER) / LESSONS) + 1; return Array.from({ length: Math.max(0, n) }, (_, u) => u).filter(u => !have.has('e-chest-' + u)); },
+    buyFreeze() { if (game.gems() < FREEZE || stats.run().held >= MAX_FREEZES) return false; store.log('freeze'); return true; },
+    badges() {
+      const r = stats.run(), combo = [...data.events, ...data.sessions].reduce((m, e) => Math.max(m, e.combo || 0), 0), top = list.reduce((m, e) => { const a = stats.of(e.id).map(s => s.level); return a.reduce((n, _, i) => Math.max(n, mean(a.slice(Math.max(0, i - 2), i + 1))), m); }, 0), tried = new Set(data.sessions.map(s => s.ex)).size;
+      return [['first', 'First steps', 'Finish a lesson', game.lessons(), 1], ['ten', 'Regular', 'Finish 10 lessons', game.lessons(), 10], ['fifty', 'Devoted', 'Finish 50 lessons', game.lessons(), 50],
+        ['s3', 'Three in a row', 'Reach a 3-day streak', r.best, 3], ['s7', 'Full week', 'Reach a 7-day streak', r.best, 7], ['s30', 'Full month', 'Reach a 30-day streak', r.best, 30],
+        ['b5', 'Deep breath', 'Take 5 breathing breaks', data.events.filter(e => e.kind === 'breathe').length, 5], ['c10', 'On a roll', 'Get 10 right in a row', combo, 10], ['c20', 'Unshakable', 'Get 20 right in a row', combo, 20], ['all', 'All-rounder', `Try all ${list.length} exercises`, tried, list.length], ['l10', 'Sharp', 'Reach level 10 in an exercise', Math.floor(top), 10]]
+        .map(([id, name, how, have, goal]) => ({ id, name, how, have: Math.min(have, goal), goal, done: have >= goal }));
+    },
+  };
+
+  /* ---------- calm mode and evenings ----------
+     Calm: no time limits, a gentler target, no harsh feedback. Evenings are always calm. */
+  const night = () => { const h = new Date().getHours(), e = data.settings.evening; return !!e && (h >= e || h < 6); };
+  const calm = () => data.settings.calm || night();
 
   /* ---------- sound ---------- */
   let ac = null;
@@ -164,7 +267,43 @@
       o.connect(g).connect(ac.destination); o.start(t); o.stop(t + d + 0.02);
     },
     tone(f, ms, o) { audio.sweep(f, f, ms, o); },
-    cue(ok) { if (!data.settings.sound) return; if (ok) { audio.tone(660, 70, { gain: .08 }); audio.tone(880, 110, { delay: 70, gain: .08 }); } else audio.tone(196, 160, { gain: .08, type: 'triangle' }); },
+    /* A soft bell: a note with a quick start and a long fade. */
+    bell(f, { delay = 0, gain = 0.12, len = 350 } = {}) {
+      if (!ac) return; const t = ac.currentTime + delay / 1000 + 0.01;
+      for (const [k, v] of [[1, 1], [2, 0.3], [3, 0.08]]) { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = f * k; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain * v, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + len / 1000 / k); o.connect(g).connect(ac.destination); o.start(t); o.stop(t + len / 1000 + 0.05); }
+    },
+  };
+
+  /* ---------- feedback you hear and feel ----------
+     Each effect is [sound, vibration pattern in ms]. Right answers climb a scale as they add up. */
+  const SCALE = [523, 587, 659, 784, 880, 1047, 1175, 1319];
+  const run4 = (fs, gap, o) => fs.forEach((f, i) => audio.bell(f, { delay: i * gap, ...o }));
+  const FX = {
+    tap: [() => audio.bell(440, { gain: 0.035, len: 70 }), 8],
+    right: [n => { const i = Math.min(Math.max(n, 1), SCALE.length) - 1; run4([SCALE[i], SCALE[i] * 1.5], 85); }, 18],
+    streak: [n => run4([523, 659, 784, 1047, 1319].map(f => f * (n > 5 ? 1.122 : 1)), 65), [18, 40, 18, 40, 34]],
+    miss: [() => calm() ? audio.bell(294, { gain: 0.05, len: 260 }) : run4([330, 247], 110, { gain: 0.09, len: 240 }), [28, 50, 28]],
+    count: [i => audio.bell(700 + i * 45, { gain: 0.03, len: 60 }), 5],
+    done: [() => run4([523, 659, 784, 1047, 784, 1047], 105, { len: 600 }), [30, 60, 30, 60, 90]],
+    reward: [() => run4([784, 988, 1175, 1568], 80, { len: 500 }), [20, 45, 45]],
+    chest: [() => run4([392, 523, 659, 784, 1047, 1319, 1568, 2093], 60, { gain: 0.09, len: 550 }), [60, 60, 20, 30, 20, 30, 60]],
+    breath: [null, 45],
+  };
+  /* iPhones have no vibration API. Flipping a native switch gives a light tick on some iOS versions, so try that there. */
+  let flip = null;
+  const buzz = pattern => {
+    if (!data.settings.haptics) return;
+    try {
+      if (navigator.vibrate) return void navigator.vibrate(pattern);
+      if (!/iPhone|iPad/.test(navigator.userAgent)) return;
+      if (!flip) { flip = document.createElement('label'); flip.setAttribute('aria-hidden', 'true'); flip.style.display = 'none'; flip.innerHTML = '<input type="checkbox" switch tabindex="-1">'; document.head.append(flip); }
+      flip.click();
+    } catch { /* no haptics here */ }
+  };
+  const fx = (name, n = 1) => {
+    const [sound, pattern] = FX[name];
+    if (sound && data.settings.sound && !night()) sound(n);
+    if (!night() || name === 'breath') buzz(pattern);
   };
 
   /* ---------- one trial's context ---------- */
@@ -237,12 +376,13 @@
 
   /* ---------- a session: warm-up, then trials whose level follows the player ----------
      Right answers raise the level a third of a step and wrong ones lower it a full step,
-     which settles near 75% correct. Until the first miss it climbs a full step, to find the level fast. */
-  const nextLevel = (level, ok, climbing) => clamp(ok ? level + (climbing ? 1 : 1 / 3) : level - 1, 1, MAX);
-  const run = (ex, stage, on) => {
+     which settles near 75% correct (a fifth of a step in calm mode, near 83%). Until the first miss it climbs a full step, to find the level fast. */
+  const nextLevel = (level, ok, climbing) => clamp(ok ? level + (climbing ? 1 : calm() ? 1 / 5 : 1 / 3) : level - 1, 1, MAX);
+  /* `rounds` makes it a short part of a lesson instead of a full session. */
+  const run = (ex, stage, on, { rounds = 0 } = {}) => {
     let ctl = null, paused = false, ended = false, wake = null;
     const first = !stats.of(ex.id).length, practice = first ? 2 : 0;
-    const total = Math.max(6, Math.round(ex.trials * LENGTH[data.settings.length]));
+    const total = rounds || Math.max(6, Math.round(ex.trials * LENGTH[data.settings.length]));
     const memo = {};                                             // an exercise may keep things between trials here
     const once = async (level, isPractice, index) => {
       for (;;) {
@@ -257,7 +397,7 @@
     };
     const go = async () => {
       for (let i = 0; i < practice; i++) { on.progress({ practice: true, i, total: practice, level: 1 }); await once(1, true, i); }
-      let level = stats.startLevel(ex.id), climbing = true, best = 1; const levels = [], times = []; let right = 0;
+      let level = stats.startLevel(ex.id), climbing = first || !!stats.of(ex.id).at(-1).climb, best = 1; const levels = [], times = []; let right = 0;
       for (let i = 0; i < total; i++) {
         on.progress({ practice: false, i, total, level: Math.round(level) });
         const r = await once(level, false, i);
@@ -265,7 +405,7 @@
         level = nextLevel(level, r.correct, climbing);
       }
       const at = Date.now();
-      return { id: `s-${at}-${Math.random().toString(36).slice(2, 8)}`, ex: ex.id, at, day: dayKey(at), level: +mean(levels.slice(Math.floor(total / 2))).toFixed(2), best, acc: right / total, trials: total, ms: Math.round(median(times)) };
+      return { id: `s-${at}-${Math.random().toString(36).slice(2, 8)}`, ex: ex.id, at, day: dayKey(at), level: +mean(levels.slice(Math.floor(total / 2))).toFixed(2), best, acc: right / total, trials: total, ms: Math.round(median(times)), next: +level.toFixed(2), climb: climbing, lesson: !!rounds };
     };
     return {
       done: go(),
@@ -275,6 +415,9 @@
     };
   };
 
-  const Brain = window.Brain = { SKILLS, MAX, exercises: list, byId, register, store, stats, audio, run, connect, testing, nextLevel, dayKey, addDays,
+  /* Rounds of an exercise in a lesson: about half a minute's worth. */
+  const lessonRounds = ex => Math.max(3, Math.round(ex.trials / 4 * LENGTH[data.settings.length]));
+
+  const Brain = window.Brain = { fx, buzz, game, night, calm, FOCUS, lessonRounds, SKILLS, MAX, exercises: list, byId, register, store, stats, audio, run, connect, testing, nextLevel, dayKey, addDays,
     util: { esc, clamp, lerp, geo, rand, int, pick, shuffle, sample, mean, median } };
 })();

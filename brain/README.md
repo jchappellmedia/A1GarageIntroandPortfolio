@@ -3,11 +3,23 @@
 Short, adaptive brain exercises across six skills: attention, brain speed, memory, people skills, intelligence and navigation. Plain HTML, CSS and JavaScript with no build step: open `index.html`, or serve the folder.
 
 - `core.js`: exercise registry, saved progress, adaptive engine, sound, trial helpers
-- `app.js`: screens, charts and the player
+- `app.js`: the lesson path, screens, charts and the player
+- `mascot.js`: Wrinkle the mascot and the small icons
 - `ex/*.js`: one file per exercise
+- `test/shell.js`: checks lessons, streaks, gems, saving and sync
 - `test/play.js`: plays every exercise in a real browser (`node test/play.js`, needs Playwright)
 
 Progress is stored in `localStorage` (`sixfold.v1`). When the page runs as a claude.ai artifact with the `db` and `user` capabilities, it is also saved to the viewer's private area.
+
+## Lessons and rewards
+
+A lesson is three exercises, a few rounds each, from the skills trained longest ago (`stats.plan`). Five lessons make a unit, with a chest after the third. Only sessions and events (`lesson`, `chest`, `freeze`) are stored. XP, gems, streaks, quests and badges are worked out from them in `Brain.game`, so two devices can merge without conflicts. Changing a reward value also changes past totals.
+
+The focus setting gives each lesson one memory and one awareness exercise (`FOCUS` in `core.js`). Exercises finished in a lesson are kept, so a lesson left halfway resumes.
+
+## Calm mode, evenings, sound and touch
+
+`Brain.calm()` is on by default: no answer time limits, a gentler difficulty target, softer misses and no streak to lose. An exercise with a time limit must drop it when `Brain.calm()` is true and say so in `measure`. `Brain.night()` covers the wind-down hours: warm, dim, silent, breathing first. `Brain.fx(name)` plays a sound with its vibration; add new effects to `FX` in `core.js`.
 
 ## Adding an exercise
 

@@ -7,7 +7,7 @@ const server = http.createServer((q, r) => { const f = path.join(root, decodeURI
 (async () => {
   await new Promise(r => server.listen(0, r)); const base = `http://localhost:${server.address().port}/index.html?test`;
   const browser = await chromium.launch(); let failed = 0;
-  const open = async (o = {}) => { const page = await (await browser.newContext({ viewport: { width: 390, height: 740 }, ...o })).newPage(); page.errors = []; page.on('pageerror', e => page.errors.push(e.message)); page.on('console', m => m.type() === 'error' && !/ERR_|Failed to load resource/.test(m.text()) && page.errors.push(m.text())); await page.route(/fonts\./, r => r.abort()); await page.goto(base); return page; };
+  const open = async (o = {}) => { const calm = !!o.calm; const page = await (await browser.newContext({ viewport: { width: 390, height: 740 }, ...o, calm: undefined })).newPage(); page.errors = []; await page.addInitScript(calm => { if (location.protocol === 'http:' && !localStorage.getItem('sixfold.v1')) localStorage.setItem('sixfold.v1', JSON.stringify({ settings: { calm, evening: 0 } })); }, calm); page.on('pageerror', e => page.errors.push(e.message)); page.on('console', m => m.type() === 'error' && !/ERR_|Failed to load resource/.test(m.text()) && page.errors.push(m.text())); await page.route(/fonts\./, r => r.abort()); await page.goto(base); return page; };
   /* The bot answers inside the page: `good` is the chance it answers correctly. */
   const bot = (page, good) => page.evaluate(good => { let seen = null; clearInterval(window.__bot); window.__bot = setInterval(() => { const a = Brain.answer; if (!a || a === seen || performance.now() - a.at < 30) return; seen = a;
     const all = [].concat(a.answer).filter(x => x !== null && x !== undefined); const act = x => typeof x === 'string' ? document.dispatchEvent(new KeyboardEvent('keydown', { key: x, bubbles: true })) : x.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
@@ -15,10 +15,10 @@ const server = http.createServer((q, r) => { const f = path.join(root, decodeURI
     else { const other = [...document.querySelectorAll('.stage button:enabled, .stage [data-hit]')].filter(b => !all.includes(b)); const n = Math.max(1, all.length); for (let i = 0; i < n; i++) if (other.length) setTimeout(() => act(other[i % other.length]), i * 25); } }, 15); }, good);
   const ids = args.length ? args : await (async () => { const p = await open(); const r = await p.evaluate(() => Brain.exercises.map(e => e.id)); await p.context().close(); return r; })();
   const pool = async (jobs, n = 3) => { const next = async () => { while (jobs.length) await jobs.shift()(); }; await Promise.all(Array.from({ length: n }, next)); };
-  await pool(ids.flatMap(id => [['perfect', 1, 0.97, 1], ['guessing', 0.5, 0.1, 0.9]].map(([name, good, low, high]) => async () => {
-    const page = await open();
+  await pool(ids.flatMap(id => [['perfect', 1, 0.97, 1], ['guessing', 0.5, 0.1, 0.9], ['calm', 1, 0.97, 1]].map(([name, good, low, high]) => async () => {
+    const page = await open({ calm: name === 'calm' });
     try {
-      await page.evaluate(id => { Brain.answer = null; location.hash = 'exercises'; }, id); await page.click(`[data-play="${id}"]`); await page.click('#begin'); await bot(page, good);
+      await page.evaluate(id => { Brain.answer = null; location.hash = 'exercises'; }, id); await page.click(`[data-play="${id}"]`); await page.waitForTimeout(450); await page.click('#begin'); await bot(page, good);
       await page.waitForSelector('.result, .card:not(.intro)', { timeout: 120000 });
       const s = await page.evaluate(() => Brain.store.sessions.at(-1)); const wide = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
       const ok = s && s.acc >= low && s.acc <= high && !page.errors.length && !wide && (good < 1 || s.best === Math.min(20, s.trials));
