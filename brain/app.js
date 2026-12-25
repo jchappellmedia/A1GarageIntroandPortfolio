@@ -138,7 +138,7 @@
           <button type="button" id="copy">Copy backup</button><details id="back"><summary>Restore from a backup</summary><label for="paste">Your backup</label><textarea id="paste" rows="3" placeholder="Paste your backup here"></textarea><button type="button" id="restore">Restore</button></details>
           <button type="button" id="reset" class="danger">Erase all progress</button><p id="note" role="status"></p></div>
         <div class="prose"><details class="fold"><summary>How it works</summary>
-        <p>The program runs for 13 weeks, with one lesson a day. Miss a day and nothing is lost: the next lesson waits. After today’s lesson you can play bonus lessons or practice, and they do not use up tomorrow’s.</p><p>A lesson is ${G.PARTS} short exercises. Stop any time: finished exercises are kept and the lesson picks up where you left it. Each exercise earns up to 10 XP, finishing a lesson adds 10, and eight right in a row adds 5.</p>
+        <p>The program runs for 13 weeks, with one lesson a day. Miss a day and nothing is lost: the next lesson waits. After today’s lesson you can play bonus lessons or practice, and they do not use up tomorrow’s.</p><p>A lesson is ${G.PARTS} short exercises. Stop any time: finished exercises are kept and the lesson picks up where you left it. Each exercise earns up to 10 XP, finishing a lesson adds 10, and eight right in a row adds 5.</p><p>Rounds you miss come back at the end of the lesson until you get each one right. You see a new round of the same kind, because the first one already showed its answer. If one keeps catching you, it gets a little easier. Second tries do not change your level.</p>
         <p>Each exercise has ${MAX} levels. Answer well and it gets harder. Miss, and it eases off. It settles where you get about ${o.calm ? 'four in five' : 'seven in ten'} right, so misses are part of it. Stretch rounds are two levels above yours. They start in week 2, and there are more of them from week 5 and again from week 10. They never change your level. Your level is the average difficulty over the second half of an exercise, and it compares you with yourself only.</p>
         </details><details class="fold"><summary>What to expect</summary><p>Practice reliably makes people better at the tasks they practice. Whether that carries over to everyday life is debated among researchers, and it varies by exercise. In reviews of trials with older adults, programs that train several skills carried over better than single-skill ones, by a small amount on average. Speed training gave some of the clearer everyday gains.</p><p>So Sixfold trains several skills, adapts to you, ends each lesson with something to use in real life, and has check-ins that measure you on tests you do not train. It cannot promise a result. The check-ins are there so you can see for yourself.</p><p>Sleep, regular movement, time with people and treating hearing or health problems matter for your brain too. An app does not replace them.</p>
         <p>In trials, slow breathing lowered stress and anxiety by a small to moderate amount on average. People who did it before bed reported better sleep, though measurements of their sleep were less clear.</p>
@@ -194,32 +194,32 @@
   const close = () => { tour++; game && game.end(); game = null; player.pause = player.resume = null; player.hidden = true; player.replaceChildren(); document.body.classList.remove('playing'); $$('.shell').forEach(e => e.inert = false); render(); (from && $(`[data-play="${from}"]`, main) || $('main .go, main button:enabled'))?.focus({ preventScroll: true }); from = null; };
   const lock = () => { locked = true; setTimeout(() => locked = false, 400); };        // a late tap from the last round must not skip a screen
   const PRAISE = ['Nice', 'Got it', 'Great', 'Yes', 'Spot on', 'Well done', 'Sharp'];
-  const MISS = ['Not quite', 'So close', 'Next one'], EASE = ['Good try', 'On to the next', 'Keep going'];
+  const FIXED = ['Fixed', 'Got it now', 'There it is'], MISS = ['Not quite', 'So close', 'Next one'], EASE = ['Good try', 'On to the next', 'Keep going'];
   const snapshot = () => ({ day: Brain.dayKey(), quests: G.quests().filter(q => q.done).map(q => q.id), badges: G.badges().filter(b => b.done).map(b => b.id), xp: G.day().xp, gems: G.gems() });
 
   /* The table both modes play on. `bar` is the share of the whole already done, `span` the share this exercise adds. */
-  const play = (ex, { ms = 0, bar = 0, span = 1, combo = { now: 0, best: 0, right: 0 } } = {}) => new Promise((done, fail) => {
+  const play = (ex, { ms = 0, redo = null, bar = 0, span = 1, combo = { now: 0, best: 0, right: 0 } } = {}) => new Promise((done, fail) => {
     const mine = tour;
     show(`<div class="table"><header><button type="button" id="pause" aria-label="Pause">${'<svg class="sym" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h5v18H5zM14 3h5v18h-5z"/></svg>'}</button><div class="track" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100"><i></i></div><span class="combo" aria-label="${calm() ? 'Right so far' : 'Right in a row'}">${sym(calm() ? 'star' : 'flame')}<b></b></span></header><p class="heading"><b id="ptitle">${esc(ex.name)}</b><span class="lvl"></span></p><div class="stage"></div><div class="verdict" role="status"></div>
-      <div class="over" hidden><div>${mascot('think')}<h2>Paused</h2><p>Take your time. This round starts fresh when you come back.</p><ul class="recall">${ex.how.map(h => `<li>${esc(h)}</li>`).join('')}</ul><button type="button" class="go" id="resume">Keep going</button><button type="button" id="quit">${ms ? 'Stop here, keep what I finished' : 'Leave without saving'}</button></div></div></div>`);
+      <div class="over" hidden><div>${mascot('think')}<h2>Paused</h2><p>Take your time. This round starts fresh when you come back.</p><ul class="recall">${ex.how.map(h => `<li>${esc(h)}</li>`).join('')}</ul><button type="button" class="go" id="resume">Keep going</button><button type="button" id="quit">${ms ? 'Stop here, keep what I finished' : redo ? 'Leave the rest' : 'Leave without saving'}</button></div></div></div>`);
     const over = $('.over'), verdict = $('.verdict'), stage = $('.stage'), track = $('.track'), flame = $('.combo');
     const setCombo = () => { const n = calm() ? combo.right : combo.now; flame.classList.toggle('lit', n > 1); $('b', flame).textContent = n; }; setCombo();
     let practising = false, stretch = false;
     const g = game = Brain.run(ex, stage, {
-      progress(p) { practising = p.practice; stretch = !!p.stretch; $('.lvl').textContent = p.practice ? `Practice ${p.i + 1} of ${p.total}` : `${stretch ? 'Stretch round, level' : 'Level'} ${p.level}`; $('.lvl').classList.toggle('stretch', stretch); const v = Math.round((bar + span * (p.practice ? 0 : p.share)) * 100); $('i', track).style.width = v + '%'; track.setAttribute('aria-valuenow', v); },
+      progress(p) { practising = p.practice; stretch = !!p.stretch; $('.lvl').textContent = p.redo ? 'Second try' : p.practice ? `Practice ${p.i + 1} of ${p.total}` : `${stretch ? 'Stretch round, level' : 'Level'} ${p.level}`; $('.lvl').classList.toggle('stretch', stretch); const v = Math.round((bar + span * (p.practice ? 0 : p.share)) * 100); $('i', track).style.width = v + '%'; track.setAttribute('aria-valuenow', v); },
       async feedback(ok, ctx) {
         const next = practising || (stretch && !ok) ? combo.now : ok ? combo.now + 1 : 0, big = ok && !practising && next % 5 === 0;
-        fx(big || (stretch && ok) ? 'streak' : ok ? 'right' : 'miss', practising ? 1 : next); verdict.className = 'verdict show ' + (ok ? 'ok' : 'no'); verdict.textContent = big && !calm() ? `${next} in a row!` : stretch ? (ok ? 'Stretch cleared!' : 'That was a hard one. No cost') : ok ? pick(PRAISE) : pick(calm() ? EASE : MISS);
+        fx(big || (stretch && ok) ? 'streak' : ok ? 'right' : 'miss', practising ? 1 : next); verdict.className = 'verdict show ' + (ok ? 'ok' : 'no'); verdict.textContent = big && !calm() ? `${next} in a row!` : stretch ? (ok ? 'Stretch cleared!' : 'That was a hard one. No cost') : ok ? pick(redo ? FIXED : PRAISE) : redo ? 'It will come back' : pick(calm() ? EASE : MISS);
         try { await ctx.sleep(big || stretch ? 1000 : ok ? 500 : 800); if (ok && !practising) combo.right++; combo.now = next; combo.best = Math.max(combo.best, next); setCombo(); } finally { verdict.className = 'verdict'; verdict.textContent = ''; }
       },
-    }, { ms });
+    }, { ms, redo });
     const pause = () => { if (game !== g || !over.hidden) return; g.pause(); over.hidden = false; stage.inert = true; $('#resume').focus(); };
     const resume = () => { over.hidden = true; stage.inert = false; audio.unlock(); g.resume(); };
     stage.addEventListener('click', e => { if (e.target.closest('button, [data-hit]')) Brain.buzz(6); }); $('#pause').onclick = pause; $('#resume').onclick = resume; $('#quit').onclick = close; player.pause = pause; player.resume = () => over.hidden ? pause() : resume();
     if (document.hidden) pause();
     g.done.then(s => { if (tour !== mine) return; game = null; player.pause = player.resume = null; s.combo = combo.best; done(s); }, e => { if (e.name !== 'AbortError' && tour === mine) fail(e); });
   });
-  const broke = (ex, e) => { console.error(e); game = null; player.pause = player.resume = null; show(`<div class="card"><h1 id="ptitle">That round broke</h1><p>Something went wrong in ${esc(ex.name)}. That exercise was not saved.</p><button type="button" class="go" data-close>Back to Sixfold</button></div>`); };
+  const broke = (ex, e, kept) => { console.error(e); game = null; player.pause = player.resume = null; show(`<div class="card"><h1 id="ptitle">That round broke</h1><p>Something went wrong in ${esc(ex.name)}. ${kept ? 'Your lesson is saved.' : 'That exercise was not saved.'}</p><button type="button" class="go" data-close>Back to Sixfold</button></div>`); };
 
   /* How to play. New exercises wait for a tap; ones you know start by themselves after a breath. */
   const intro = (ex, { step = '', swap = false, auto = false } = {}) => new Promise(res => {
@@ -265,6 +265,27 @@
     return { title: end ? 'You did all 13 weeks' : `Week ${d.week + 1} is done`, body: `<p>${end ? `${P.DAYS} days of lessons. Tomorrow the program starts a second round at the levels you have reached.` : `Next week: ${unitName(d.week + 1)}.${[6, 27, 62].includes(d.n) ? ' ' + STAGES[G.stage(d.n + 1)].news : ''}`}</p>${up.by >= 0.3 ? `<p><b>Up ${up.by.toFixed(1)} levels on average</b> since you settled in.</p>` : ''}` };
   };
 
+  /* The rounds that went wrong come back at the end, until each one is right. A new round of the same kind at the same level,
+     because the first one has already shown its answer. After two more misses it eases, faster each time and faster still after 90 seconds, so a hard day does not drag on.
+     Resolves with how many were fixed, or null if the player left. */
+  const missed = ss => ss.flatMap(s => byId(s.ex) ? (s.miss || []).map(level => ({ ex: s.ex, level, tries: 0 })) : []);
+  const again = async todo => {
+    const mine = tour, began = performance.now(), all = todo.length, combo = { now: 0, best: 0, right: 0 }; let last = '', dropped = 0;
+    while (todo.length) {
+      const ex = byId(todo[0].ex), set = todo.filter(x => x.ex === ex.id), left = todo.length;
+      if (last !== ex.id) {
+        lock(); show(`<div class="card intro"><button type="button" class="x" data-close aria-label="Close">×</button><div class="meet">${icon(ex, 'big')}${mascot('happy')}</div><p class="tag">${plural(left, 'round')} left to fix</p><h1 id="ptitle">${last ? esc(ex.name) : 'Let’s fix the ones you missed'}</h1><p class="lead">${last ? '' : `<b>${esc(ex.name)}.</b> `}${esc(ex.blurb)}</p><div class="row"><button type="button" class="go" id="begin">Go</button>${ex.audio ? '<button type="button" id="mute">Can’t listen now</button>' : ''}</div></div>`);
+        const go = await new Promise(res => { $('#begin').onclick = () => { if (locked) return; audio.unlock(); if (ex.audio) audio.prime(); res(true); }; if (ex.audio) $('#mute').onclick = () => { if (!locked) res(false); }; $('#begin').focus(); }); if (tour !== mine) return null;
+        if (!go) { todo = todo.filter(x => x.ex !== ex.id); dropped += set.length; continue; }
+      }
+      last = ex.id; let out; try { out = await play(ex, { redo: set.map(x => x.level), bar: (all - left) / all, span: set.length / all, combo }); } catch (e) { broke(ex, e, true); return null; }
+      if (tour !== mine) return null;
+      todo = [...todo.filter(x => x.ex !== ex.id), ...set.filter((_, i) => !out.right[i]).map(x => ({ ...x, tries: x.tries + 1, level: Math.max(1, x.level - x.tries - (performance.now() - began > (Brain.testing ? 4500 : 90000) ? 4 : 0)) }))];
+    }
+    return all - dropped;
+  };
+  const fixedLine = n => n ? `<p class="badge">${sym('tick')}${n === 1 ? 'You fixed the one you missed' : `You fixed all ${n} you missed`}</p>` : '';
+
   /* Plays what is left of the current lesson, or only its next exercise. */
   const lesson = async (one = false) => {
     if (night() && !awake) one = true;
@@ -286,12 +307,14 @@
     }
     const whole = n >= G.PARTS, best = Math.max(combo.best, ...kept.map(s => s.combo || 0)), saved = (whole ? store.log('lesson', { combo: best, day }) : true) && parts.every(p => p.ok);
     const played = [...(whole ? kept : []), ...parts.map(p => p.s)], xp = played.reduce((m, s) => m + G.xpOf(s), 0) + (whole ? G.lessonXp({ combo: best }) : 0);
+    // Saved first, so leaving during the second tries loses nothing. They wait for the end of the lesson, and stay out of a wind-down.
+    const misses = missed(played), fixed = whole && !(night() && !awake) ? await again(misses) : 0; if (fixed === null) return;
     if (night()) {
       show(`<div class="card party result">${mascot('sleepy', 'huge')}<h1 id="ptitle">${whole ? 'Today’s lesson is done' : 'That is enough for tonight'}</h1><p>${whole ? 'It is saved. Sleep well.' : 'It is saved. The rest can wait for morning.'}</p>${saved ? '' : unsaved}<button type="button" class="go" data-close>Good night</button><button type="button" data-breathe="5">Breathe for 5 minutes</button></div>`); lock(); $('.go', player).focus(); return;
     }
     fx(whole ? 'done' : 'reward'); const week = whole && !bonus && today.dow === 6 ? recap(today) : null, badge = calm() && G.badges().find(b => b.done && shows(b) && !before.badges.includes(b.id)), days = stats.days().size;
     show(`<div class="card party result">${whole ? confetti() : ''}${mascot('cheer', 'huge')}<h1 id="ptitle">${week ? week.title : !whole ? 'One done, and it counts' : bonus ? 'Bonus lesson complete' : `${today.title}: done`}</h1>${calm() ? weekRow() : ''}
-      <dl class="loot" ${week ? 'hidden' : ''}><div>${sym('bolt')}<dt>XP</dt><dd data-count>+${xp}</dd></div>${whole ? `<div>${sym('gem')}<dt>Gems</dt><dd>+${calm() ? Math.max(G.PAY.lesson, G.gems() - before.gems) : G.PAY.lesson}</dd></div>` : `<div>${sym('star')}<dt>This lesson</dt><dd>${n} of ${G.PARTS}</dd></div>`}${calm() ? `<div>${sym('star')}<dt>${days === 1 ? 'Day' : 'Days'}</dt><dd>${days}</dd></div>` : `<div>${sym('flame')}<dt>Best run</dt><dd>${best}</dd></div>`}</dl>${badge ? `<p class="badge">${sym('cup')}New badge: ${badge.name}</p>` : ''}${week ? week.body : gains(played, badge ? 2 : 3)}${saved ? '' : unsaved}${on}</div>`);
+      <dl class="loot" ${week ? 'hidden' : ''}><div>${sym('bolt')}<dt>XP</dt><dd data-count>+${xp}</dd></div>${whole ? `<div>${sym('gem')}<dt>Gems</dt><dd>+${calm() ? Math.max(G.PAY.lesson, G.gems() - before.gems) : G.PAY.lesson}</dd></div>` : `<div>${sym('star')}<dt>This lesson</dt><dd>${n} of ${G.PARTS}</dd></div>`}${calm() ? `<div>${sym('star')}<dt>${days === 1 ? 'Day' : 'Days'}</dt><dd>${days}</dd></div>` : `<div>${sym('flame')}<dt>Best run</dt><dd>${best}</dd></div>`}</dl>${badge ? `<p class="badge">${sym('cup')}New badge: ${badge.name}</p>` : ''}${week ? week.body : `${whole ? fixedLine(fixed) : misses.length ? `<p>${misses.length === 1 ? 'The one you missed comes' : `The ${misses.length} you missed come`} back at the end of the lesson.</p>` : ''}${gains(played, badge || fixed ? 2 : 3)}`}${saved ? '' : unsaved}${on}</div>`);
     countUp(xp); await tap('#on'); if (tour !== mine) return;
     await rewards(before); if (tour !== mine) return;
     const next = whole || bonus ? `Next lesson: ${P.day(G.today().total).title}.` : `Next in this lesson: ${esc(stats.plan()[0].name)}.`, stop = calm() || one;
@@ -384,9 +407,9 @@
     openPlayer(); const mine = ++tour; from = ex.id; if (!skip) await intro(ex); if (tour !== mine) return;
     const past = stats.of(ex.id), top = Math.max(0, ...past.map(b => b.level)), before = snapshot(); let s;
     try { s = await play(ex); } catch (e) { return broke(ex, e); }
-    if (tour !== mine) return; const saved = store.add(s);
+    if (tour !== mine) return; const saved = store.add(s), fixed = await again(missed([s])); if (fixed === null) return;
     show(`<div class="card party result">${mascot('cheer', 'huge')}<p class="tag">${esc(ex.name)}</p><h1 id="ptitle">${!past.length ? 'Your starting level is set' : s.level > top ? 'A new personal best' : 'Good training'}</h1>
-      <dl class="loot"><div>${sym('bolt')}<dt>XP</dt><dd data-count>+${G.xpOf(s)}</dd></div><div>${sym('cup')}<dt>Level</dt><dd>${s.level.toFixed(1)}</dd></div><div>${sym('tick')}<dt>Correct</dt><dd>${Math.round(s.acc * 100)}%</dd></div></dl><p class="hint">Hardest cleared was level ${s.best}: ${esc(ex.measure(s.best))}.</p>${saved ? '' : unsaved}<button type="button" class="go" id="on">Continue</button><button type="button" id="again">Play again</button></div>`); fx('done'); countUp(G.xpOf(s));
+      <dl class="loot"><div>${sym('bolt')}<dt>XP</dt><dd data-count>+${G.xpOf(s)}</dd></div><div>${sym('cup')}<dt>Level</dt><dd>${s.level.toFixed(1)}</dd></div><div>${sym('tick')}<dt>Correct</dt><dd>${Math.round(s.acc * 100)}%</dd></div></dl><p class="hint">Hardest cleared was level ${s.best}: ${esc(ex.measure(s.best))}.</p>${fixedLine(fixed)}${saved ? '' : unsaved}<button type="button" class="go" id="on">Continue</button><button type="button" id="again">Play again</button></div>`); fx('done'); countUp(G.xpOf(s));
     $('#again').onclick = async () => { if (!locked) { await rewards(before); if (tour === mine) solo(ex, true); } };
     await tap('#on'); if (tour !== mine) return; await rewards(before); if (tour === mine) close();
   };

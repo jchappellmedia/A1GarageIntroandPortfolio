@@ -19,7 +19,8 @@ const server = http.createServer((q, r) => { const f = path.join(root, decodeURI
     const page = await open({ calm: name === 'calm' });
     try {
       await page.evaluate(id => { Brain.answer = null; location.hash = 'exercises'; }, id); await page.click(`[data-play="${id}"]`); await page.waitForTimeout(450); await page.click('#begin'); await bot(page, good);
-      await page.waitForSelector('.result, .card:not(.intro)', { timeout: 120000 });
+      await page.waitForSelector('.result, .card', { timeout: 120000 });
+      if (await page.isVisible('#begin')) { await bot(page, 0.8); await page.evaluate(() => setInterval(() => document.querySelector('.intro #begin')?.click(), 100)); await page.waitForSelector('.result', { timeout: 60000 }); if (!/You fixed/.test(await page.textContent('.result'))) throw new Error('misses not fixed'); }
       const s = await page.evaluate(() => Brain.store.sessions.at(-1)); const wide = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
       const ok = s && s.acc >= low && s.acc <= high && !page.errors.length && !wide && (good < 1 || s.best === Math.min(20, s.trials));
       if (!ok) failed++; console.log(ok ? 'ok  ' : 'FAIL', id, name, s ? `acc ${s.acc.toFixed(2)} level ${s.level} best ${s.best}` : 'no session', page.errors.join(' | '), wide ? 'page too wide' : '');

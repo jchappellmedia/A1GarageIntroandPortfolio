@@ -57,7 +57,7 @@
     if (!s || typeof s.id !== 'string' || !/^[\w-]{1,60}$/.test(s.id) || typeof s.ex !== 'string' || !num(s.at) || !num(s.level) || !num(s.acc)) return null;
     return { id: s.id, ex: s.ex, at: s.at, day: /^\d{4}-\d\d-\d\d$/.test(s.day) ? s.day : dayKey(s.at), level: clamp(s.level, 1, MAX),
       best: num(s.best) ? clamp(s.best, 1, MAX) : clamp(s.level, 1, MAX), acc: clamp(s.acc, 0, 1), trials: num(s.trials) ? s.trials : 0, ms: num(s.ms) ? s.ms : 0,
-      ...(num(s.next) && { next: clamp(s.next, 1, MAX) }), ...(s.climb === true && { climb: true }), ...(s.lesson === true && { lesson: true }), ...(num(s.combo) && { combo: clamp(Math.round(s.combo), 0, 999) }) };
+      ...(num(s.next) && { next: clamp(s.next, 1, MAX) }), ...(s.climb === true && { climb: true }), ...(s.lesson === true && { lesson: true }), ...(Array.isArray(s.miss) && s.miss.length && { miss: s.miss.filter(num).slice(0, 60).map(l => clamp(Math.round(l), 1, MAX)) }), ...(num(s.combo) && { combo: clamp(Math.round(s.combo), 0, 999) }) };
   };
   /* Everything else that happened: a finished lesson, an opened chest, a bought streak freeze.
      XP, gems, streaks and quests are all worked out from these and the sessions, so two devices merge cleanly. */
@@ -498,7 +498,8 @@
   const CLIMB = { calm: 1 / 4, full: 0.4 };
   const nextLevel = (level, ok, climbing) => clamp(ok ? level + (climbing ? 1 : CLIMB[calm() ? 'calm' : 'full']) : level - 1, 1, MAX);
   /* `ms` makes it a part of a lesson: it stops after the round in which that much playing time has passed, however fast the player is. */
-  const run = (ex, stage, on, { ms = 0 } = {}) => {
+  /* `redo` plays one round at each level given, for rounds missed earlier. It saves nothing and resolves with which were right. */
+  const run = (ex, stage, on, { ms = 0, redo = null } = {}) => {
     let ctl = null, paused = false, ended = false, wake = null;
     const first = !stats.of(ex.id).length, practice = first ? 2 : 0;
     const total = ms ? Infinity : Math.max(6, Math.round(ex.trials * LENGTH[data.settings.length])), least = 3; let spent = 0;
@@ -515,10 +516,11 @@
         finally { ctl.abort(); spent += (performance.now() - t0) / scale; }
       }
     };
-    const go = async () => { if (ex.audio) audio.loud(true); try { return await rounds(); } finally { if (ex.audio) audio.loud(false); } };
+    const second = async () => { const right = []; for (const [i, level] of redo.entries()) { on.progress({ practice: false, redo: redo.length - i, share: i / redo.length, level }); right.push(!!(await once(level, false, i)).correct); } return { right }; };
+    const go = async () => { if (ex.audio) audio.loud(true); try { return await (redo ? second() : rounds()); } finally { if (ex.audio) audio.loud(false); } };
     const rounds = async () => {
       for (let i = 0; i < practice; i++) { on.progress({ practice: true, i, total: practice, level: 1 }); await once(1, true, i); }
-      let level = stats.startLevel(ex.id), climbing = first || !!stats.of(ex.id).at(-1).climb, best = 1; const levels = [], times = []; let right = 0;
+      let level = stats.startLevel(ex.id), climbing = first || !!stats.of(ex.id).at(-1).climb, best = 1; const levels = [], times = [], miss = []; let right = 0;
       /* Stretch rounds, in lessons only: two levels up. They never move the level or count in the scores. */
       const reach = ms && !first ? game.stretches() : 0; let tried = 0, extra = 0;
       for (let i = 0; ms ? i < least || spent < ms : i < total; i++) {
@@ -529,11 +531,11 @@
         }
         on.progress({ practice: false, share: ms ? Math.min(0.95, spent / ms) : i / total, level: Math.round(level) });
         const r = await once(level, false, i + extra);
-        levels.push(level); if (r.correct) { right++; best = Math.max(best, Math.round(level)); if (r.ms) times.push(r.ms); } else climbing = false;
+        levels.push(level); if (r.correct) { right++; best = Math.max(best, Math.round(level)); if (r.ms) times.push(r.ms); } else { climbing = false; miss.push(Math.round(level)); }
         level = nextLevel(level, r.correct, climbing);
       }
       const at = Date.now();
-      return { id: `s-${at}-${Math.random().toString(36).slice(2, 8)}`, ex: ex.id, at, day: dayKey(at), level: +mean(levels.slice(Math.floor(levels.length / 2))).toFixed(2), best, acc: right / levels.length, trials: levels.length, ms: Math.round(median(times)), next: +level.toFixed(2), climb: climbing, lesson: !!ms };
+      return { id: `s-${at}-${Math.random().toString(36).slice(2, 8)}`, ex: ex.id, at, day: dayKey(at), level: +mean(levels.slice(Math.floor(levels.length / 2))).toFixed(2), best, acc: right / levels.length, trials: levels.length, ms: Math.round(median(times)), next: +level.toFixed(2), climb: climbing, lesson: !!ms, ...(miss.length && { miss }) };
     };
     return {
       done: go(),
@@ -543,8 +545,8 @@
     };
   };
 
-  /* Playing time of one exercise in a lesson. Five of these, with the screens between them, make 5 to 10 minutes. */
-  const LESSON_MS = { short: 58000, standard: 80000, long: 94000 };
+  /* Playing time of one exercise in a lesson. Five of these, with the screens between them and a second try at the misses, make 5 to 10 minutes. */
+  const LESSON_MS = { short: 44000, standard: 58000, long: 66000 };
   const lessonMs = () => LESSON_MS[data.settings.length];
 
   const Brain = window.Brain = { makeCtx, fx, buzz, game, night, calm, FOCUS, lessonMs, SKILLS, MAX, exercises: list, byId, register, store, stats, audio, run, connect, refresh, get syncing() { return syncing; }, testing, nextLevel, dayKey, addDays,
